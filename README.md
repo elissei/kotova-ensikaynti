@@ -223,17 +223,24 @@ Lisäksi: arkipyhät, tuuraajan valinta käsin, tuntien kirjaaminen todellisen k
 
 ## Tekoälyn käyttö ja koodin tarkistus
 
-> **Käyttäjän tarkistettava:** tarkista, että kuvaus vastaa omaa työtapaasi, ennen kuin README lähetetään.
+Tein demon tekoälyavusteisesti (Claude Code). Koodin kirjoitti pääosin tekoäly, mutta ongelman, rajaukset ja painotukset valitsin itse:
 
-Demo on tehty tekoälyavusteisesti (Claude Code). Koodin kirjoitti pääosin tekoäly suunnitelman (`SUUNNITELMA.md`) ja annettujen ohjeiden mukaan.
+- **Ongelman valinta.** Kävin ensin läpi yrityksen julkiset tiedot: palvelut, säännöt, roolit, kasvun ja myyntimallin. Hylkäsin reittioptimoinnin, koska kahden kohteen päivässä siitä saa vähän hyötyä. Päädyin uuden toistuvan asiakkaan sijoittamiseen, koska lupaus samasta työntekijästä tekee siitä pitkäaikaisen päätöksen.
+- **Käyttäjä.** Tulin siihen johtopäätökseen, että ensikäynnin tekevällä siivoojalla pitäisi olla mahdollisuus sopia jatkosta asiakkaan kanssa, nähdä kalenteri reaaliajassa ja tehdä varaus saman tien. Ensikäynti voi olla ilmainen arviokäynti, kertasiivous tai kampanjan ilmaissiivous. Siksi käyttöliittymä on tehty ensisijaisesti puhelimelle.
+- **Vaatimukset.** Määrittelin aikajänteet 1–12 kk, vihreät, keltaiset ja punaiset paikat sekä demodatan määräaikaiset sopimukset, lomat ja osa-aikaisuudet. Lisäksi vaadin, että komponentti lukee kalenterin aina tuoreena rajapinnasta eikä pidä omaa kopiota.
 
-`<TÄYDENNÄ: mitkä päätökset, rajaukset ja painotukset ovat omiasi, esim. ongelman valinta ja vakiotekijän jatkuvuus.>`
+Tekoälyn tuotoksesta löytyneet virheet:
+
+- Ensimmäinen pisteytys nosti parhaaksi tekijän, joka ei ollut vielä aloittanut työtään, joten asiakas olisi tavannut ensin tuuraajan. Painotin jakson alkua.
+- Erillinen itsenäinen koodiarvio löysi integraation virhepoluista vakavia puutteita: osittain katettu varaus tallentui ilman merkintää, aikakatkaisu saattoi johtaa tuplavaraukseen, ja versioristiriidan jälkeen käyttöliittymä jäi silmukkaan. Korjasin ne ja kirjoitutin niille testit.
+- Julkaisussa kirjautuminen ei toiminut. Selvitin lokista, että Renderiin tallennettu salasana poikkesi kirjoittamastani.
 
 Työ tarkistettiin näin:
 
-- **Automaattitestit**: hakulogiikka, CRM:n säännöt, virhepolut ja kokeilupolku usealla päivämäärällä.
-- **Selaintarkistus**: kokeilupolku käytiin läpi 375 px:n ja työpöytäleveydellä.
-- **Erillinen koodiarvio**: toinen istunto arvioi koodin itsenäisesti, ja sen löydökset korjattiin. Löydöksiä olivat osittain katetun varauksen tallennus, virhepolut ja tuplavaraukset, 409-käsittely, punaisen ruudun syyt ja mobiilikäytettävyys. Korjauksille kirjoitettiin testit.
+- **Automaattitestit:** hakulogiikka, CRM:n säännöt, virhepolut ja kokeilupolku usealla päivämäärällä.
+- **Selaintarkistus:** kokeilupolku käytiin läpi 375 px:n ja työpöytäleveydellä.
+- **Oma kokeilu:** kävin julkaistun demon itse läpi selaimessa ja puhelimella.
+- **Erillinen koodiarvio:** toinen istunto arvioi koodin itsenäisesti, ja sen löydökset korjattiin. Löydöksiä olivat osittain katetun varauksen tallennus, virhepolut ja tuplavaraukset, 409-käsittely, punaisen ruudun syyt ja mobiilikäytettävyys. Korjauksille kirjoitettiin testit.
 
 ## Tunnukset
 
