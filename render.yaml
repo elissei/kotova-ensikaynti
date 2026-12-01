@@ -1,0 +1,24 @@
+# Renderin ilmaistason julkaisu. Tiedosto olettaa, että kotova-ensikaynti/ on repositorion juuri.
+# Jos repo sisältää yläkansion, lisää palveluun rootDir: kotova-ensikaynti.
+# Levy ei säily uudelleenkäynnistyksissä, joten demo luo esimerkkidatan joka käynnistyksellä
+# uudelleen (päivät suhteessa tähän päivään). Tehdyt varaukset katoavat samalla.
+services:
+  - type: web
+    name: ensikaynti-demo
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /login
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      - key: RESEED_ON_START
+        value: "1"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: CRM_API_TOKEN
+        generateValue: true
+      - key: DEMO_PASSWORD
+        sync: false   # asetetaan Renderin hallintapaneelissa

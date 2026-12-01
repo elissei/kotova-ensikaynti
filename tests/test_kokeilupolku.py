@@ -1,0 +1,75 @@
+"""Arvioijan kokeilupolku (SUUNNITELMA.md, kohta 9) päästä päähän.
+
+Data luodaan suhteessa päivään, ja Render luo sen uudelleen joka käynnistyksellä.
+Siksi polku tarkistetaan usealla "tällä päivällä".
+"""
+from datetime import date, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import clock
+from app.crm_db import connect, init
+from app.crm_seed import seed
+from app.main import app
+from tests.conftest import AUTH, login, page_csrf
+
+Q3 = {"alue": "ita-helsinki", "rytmi": "2", "vaihe": "0", "kesto": "180", "janne": "3"}
+Q12 = {**Q3, "janne": "12"}
+
+
+def cells(c, q):
+    return {(x["weekday"], x["block"]): x for x in c.get("/api/kalenteri", params=q).json()["cells"]}
+
+
+@pytest.mark.parametrize("offset", [0, 1, 7, 14, 30, 60])
+def test_trail(offset):
+    clock.override = date(2026, 12, 1) + timedelta(days=offset)
+    conn = connect()
+    init(conn)
+    seed(conn)
+    conn.close()
+    try:
+        with TestClient(app) as c:
+            # 1. kirjautuminen ja Itä-Helsinki, 2 krt/kk, 3 kk
+            login(c)
+            tok = page_csrf(c)
+            g3 = cells(c, Q3)
+            st3 = [x["status"] for x in g3.values()]
+            assert st3.count("green") >= 8 and "red" in st3
+
+            # 2. 12 kk: kuva muuttuu, keltaista enemmän
+            g12 = cells(c, Q12)
+            st12 = [x["status"] for x in g12.values()]
+            assert st12.count("yellow") >= st3.count("yellow") + 4
+            assert sum(1 for k in g3 if g3[k]["status"] != g12[k]["status"]) >= 4
+
+            # 3. keltainen ruutu: paras tekijä on kesälomalla ja hänelle ehdotetaan tuuraajaa
+            target = g12[(2, 0)]
+            assert g3[(2, 0)]["status"] == "green" and target["status"] == "yellow" and target["count"] >= 2
+            d = c.get("/api/ruutu", params={**Q12, "pv": 2, "lohko": 0}).json()
+            best = d["candidates"][0]
+            assert best["name"] == "Sari Laaksonen" and target["count"] == 3
+            holiday = [w for w in best["weeks"] if w["reason"] == "kesäloma"]
+            assert holiday and all(w["sub"] for w in holiday)
+            assert best["substitutes"]
+
+            # 4. varaus: luku pienenee ja varaus näkyy CRM:ssä
+            versions = {str(best["id"]): best["version"]}
+            versions.update({str(s["cleaner_id"]): s["version"] for s in best["substitutes"]})
+            r = c.post("/api/varaa", headers={"X-CSRF-Token": tok}, json={
+                "query": Q12, "weekday": 2, "block": 0, "cleaner_id": best["id"], "versions": versions,
+                "substitutions": [{"date": s["date"], "cleaner_id": s["cleaner_id"]} for s in best["substitutes"]],
+                "customer": {"name": "Polku Testinen"}, "site_card": {"goals": "keittiö"}})
+            assert r.status_code == 200, r.text
+            assert cells(c, Q12)[(2, 0)]["count"] == 2
+            crm = c.get(f"/crm/api/bookings/{r.json()['booking_id']}", headers=AUTH).json()
+            assert crm["substitutions"] and len(crm["site_card"]["shared_with"]) >= 2
+
+            # 5. punainen ruutu: syy ja lähin vihreä
+            red = cells(c, Q3)[(4, 2)]
+            assert red["status"] == "red" and red["reason"] and red["nearest"]
+            rd = c.get("/api/ruutu", params={**Q3, "pv": 4, "lohko": 2}).json()
+            assert rd["reason_lines"]
+    finally:
+        clock.override = None

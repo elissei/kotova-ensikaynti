@@ -1,0 +1,108 @@
+"""Demon asetukset ja säädettävät luvut yhdessä paikassa.
+
+Kaikki luvut ovat kuvitteellisia arvioita. Oikeassa käytössä alueet ja matka-ajat tulisivat
+ERP:stä ja reitityspalvelusta, ja painot säädettäisiin käyttäjien palautteen perusteella.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+from pathlib import Path
+
+log = logging.getLogger("ensikaynti")
+
+TZ = "Europe/Helsinki"
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# ------------------------------------------------------------------ salaisuudet
+# Salasanaa ei kovakoodata. Jos muuttujaa ei ole asetettu, prosessi arpoo kertakäyttöisen
+# salasanan ja kirjoittaa sen lokiin (paikallinen kehitys). Renderissä arvo annetaan hallintapaneelissa.
+DEMO_USER = "demo"
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD") or ""
+if not DEMO_PASSWORD:
+    DEMO_PASSWORD = secrets.token_urlsafe(9)
+    GENERATED_PASSWORD = True
+else:
+    GENERATED_PASSWORD = False
+
+SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_urlsafe(32)
+# Demo-CRM:n rajapinnan avain. Komponentti käyttää samaa avainta (oikeassa käytössä
+# integraatiotunnus, joka annetaan komponentille ympäristömuuttujana).
+CRM_API_TOKEN = os.environ.get("CRM_API_TOKEN") or secrets.token_urlsafe(24)
+# Tyhjä = CRM on samassa prosessissa (httpx + ASGITransport). Muuten esim. https://crm.example.fi
+CRM_BASE_URL = os.environ.get("CRM_BASE_URL", "")
+
+DB_PATH = Path(os.environ.get("ENSIKAYNTI_DB", str(BASE_DIR / "ensikaynti.db")))
+RESEED_ON_START = os.environ.get("RESEED_ON_START", "0") == "1"
+# Oletuksena pois: data luodaan uudelleen viikon vaihtuessa vain, jos tämä on asetettu.
+RESEED_WEEKLY = os.environ.get("RESEED_WEEKLY", "0") == "1"
+# Istuntoevästeen Secure-lippu: päällä Renderissä (RENDER-muuttuja) tai kun HTTPS_ONLY=1.
+HTTPS_ONLY = os.environ.get("HTTPS_ONLY", "1" if os.environ.get("RENDER") else "0") == "1"
+# Kirjautumisyritysten rajoitus: epäonnistuneita yrityksiä per IP-osoite aikaikkunassa.
+LOGIN_MAX_FAILURES = 8
+LOGIN_WINDOW_S = 10 * 60
+
+# ------------------------------------------------------------------ alueet
+# avain: (nimi, kaupunki, leveys, pituus). Likimääräiset keskipisteet.
+AREAS: dict[str, tuple[str, str, float, float]] = {
+    "keskusta": ("Keskusta", "Helsinki", 60.1686, 24.9416),
+    "kallio": ("Kallio–Vallila", "Helsinki", 60.1880, 24.9530),
+    "lansi-helsinki": ("Munkkiniemi–Pitäjänmäki", "Helsinki", 60.2050, 24.8700),
+    "pohjois-helsinki": ("Malmi–Pukinmäki", "Helsinki", 60.2510, 25.0110),
+    "ita-helsinki": ("Itä-Helsinki (Itäkeskus–Herttoniemi)", "Helsinki", 60.2050, 25.0650),
+    "vuosaari": ("Vuosaari", "Helsinki", 60.2090, 25.1440),
+    "leppavaara": ("Leppävaara", "Espoo", 60.2190, 24.8130),
+    "tapiola": ("Tapiola–Otaniemi", "Espoo", 60.1760, 24.8050),
+    "matinkyla": ("Matinkylä–Olari", "Espoo", 60.1590, 24.7390),
+    "espoon-keskus": ("Espoon keskus", "Espoo", 60.2050, 24.6560),
+    "nuuksio": ("Nuuksio–Vanha-Nuuksio", "Espoo", 60.3080, 24.5650),
+    "myyrmaki": ("Myyrmäki", "Vantaa", 60.2610, 24.8540),
+    "tikkurila": ("Tikkurila", "Vantaa", 60.2925, 25.0440),
+    "koivukyla": ("Koivukylä–Hakunila", "Vantaa", 60.3050, 25.0900),
+}
+DEFAULT_AREA = "ita-helsinki"
+
+# Kulkutapa: kiinteä aika (pysäköinti / pysäkille) + minuuttia per tieverkon km.
+TRAVEL = {
+    "auto": {"label": "auto", "overhead_min": 8, "min_per_km": 1.5},
+    "julkinen": {"label": "julkiset", "overhead_min": 12, "min_per_km": 2.2},
+}
+ROAD_FACTOR = 1.25          # linnuntie → tieverkko
+MAX_TRAVEL_MIN = 35         # pidempää kotimatkaa ei tarjota vakiopaikaksi
+
+# ------------------------------------------------------------------ kalenteri
+WEEKDAYS = ["ma", "ti", "ke", "to", "pe"]
+WEEKDAY_NAMES = ["maanantai", "tiistai", "keskiviikko", "torstai", "perjantai"]
+# lohko: (alku min, loppu min)
+BLOCKS = [(8 * 60, 11 * 60), (11 * 60, 14 * 60), (14 * 60, 17 * 60)]
+DURATIONS = [120, 150, 180]
+DEFAULT_DURATION = 180
+# aikajänne kk → viikkoja
+HORIZONS = {1: 4, 3: 13, 6: 26, 12: 52}
+DEFAULT_HORIZON = 3
+# rytmi krt/kk → käyntiväli viikkoina
+RHYTHMS = {1: 4, 2: 2, 4: 1}
+DEFAULT_RHYTHM = 2
+
+# Keltainen vaatii vähintään tämän kattavuuden. Pienempi lasketaan punaiseksi
+# (esim. määräaikainen päättyy alkupuolella jaksoa, eikä paikkaa kannata luvata).
+MIN_PARTIAL_COVERAGE = 0.6
+
+# ------------------------------------------------------------------ pisteytys
+SCORE = {
+    "per_km": -1.5,             # kilometrikorvaus ja matka-aika
+    "per_deficit_hour": 2.0,    # tuntivajeen täyttyminen (enintään käynnin kesto)
+    "coverage": 40.0,           # × ajallisesti painotettu kattavuus 0..1 (ks. COVERAGE_TIME_WEIGHT)
+    "permanent": 10.0,          # toistaiseksi voimassa oleva sopimus
+    "first_visit_missing": -15.0,  # vakiotekijä ei pääse jakson ensimmäiselle käynnille
+}
+# Lupaus "aina sama tekijä" tarkoittaa, että asiakas tapaa vakiotekijän heti alussa. Siksi
+# jakson alun käynnit painavat kattavuudessa enemmän kuin loppupään käynnit.
+# Käynnin paino = 1 + (early_weight - 1) × 0.5 ** (viikkoja jakson alusta / half_life_weeks)
+# → ensimmäinen viikko 3, viikko 8 noin 2, puolen vuoden päässä noin 1.
+COVERAGE_TIME_WEIGHT = {"early_weight": 3.0, "half_life_weeks": 8.0}
+# Tuuraajan valinnassa sama henkilö kaikille puuttuville viikoille on arvokas (asiakas tutustuu yhteen).
+SUB_SCORE = {"per_km": -1.5, "per_week_covered": 8.0}
+
+SKILL_LABELS = {"ikkunat": "ikkunanpesu"}

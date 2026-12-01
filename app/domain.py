@@ -1,0 +1,90 @@
+"""Komponentin oma tietomalli. Adapteri muuntaa CRM-rajapinnan JSONin näiksi olioiksi.
+
+Hakulogiikka (search.py) käsittelee vain näitä luokkia, joten se ei tiedä mitään
+CRM:n tietokannasta eikä HTTP:stä.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+
+@dataclass(frozen=True)
+class Cleaner:
+    id: int
+    name: str
+    home_area: str
+    travel_mode: str                 # "auto" | "julkinen"
+    skills: frozenset[str]
+    pet_allergy: bool
+    employment: str                  # "toistaiseksi" | "maaraaikainen"
+    start: date
+    end: date | None
+    weekly_hours: float              # tuntitoive h/vko (asiakastyö)
+    workdays: tuple[int, ...]        # 0 = ma
+    day_start: int                   # minuutteja keskiyöstä
+    day_end: int
+    version: int = 0
+
+    def employed_on(self, d: date) -> bool:
+        return self.start <= d and (self.end is None or d <= self.end)
+
+
+@dataclass(frozen=True)
+class Absence:
+    cleaner_id: int
+    start: date
+    end: date
+    kind: str                        # "vuosiloma" | "talviloma" | "vapaa"
+
+    def covers(self, d: date) -> bool:
+        return self.start <= d <= self.end
+
+
+@dataclass(frozen=True)
+class Substitution:
+    date: date
+    cleaner_id: int
+
+
+@dataclass(frozen=True)
+class Booking:
+    id: int
+    cleaner_id: int
+    weekday: int
+    block: int
+    duration_min: int
+    step_weeks: int                  # 1, 2 tai 4
+    first_date: date
+    end_date: date | None = None
+    customer: str = ""
+    substitutions: tuple[Substitution, ...] = field(default_factory=tuple)
+
+    def occurs_on(self, d: date) -> bool:
+        if d.weekday() != self.weekday or d < self.first_date:
+            return False
+        if self.end_date is not None and d > self.end_date:
+            return False
+        return (d - self.first_date).days % (7 * self.step_weeks) == 0
+
+    def assignee_on(self, d: date) -> int:
+        for s in self.substitutions:
+            if s.date == d:
+                return s.cleaner_id
+        return self.cleaner_id
+
+
+@dataclass(frozen=True)
+class Query:
+    area: str
+    rhythm: int                      # krt/kk: 1, 2 tai 4
+    phase: int                       # monesko viikko alkaen ensimmäinen käynti on (0..väli-1)
+    duration_min: int
+    horizon_months: int
+    first_monday: date
+    windows: bool = False            # asiakas haluaa ikkunanpesun
+    pets: bool = False               # kotona lemmikki → eläinallergia estää
+
+
+def monday_of(d: date) -> date:
+    return d - timedelta(days=d.weekday())

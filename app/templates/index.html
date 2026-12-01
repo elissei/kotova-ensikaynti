@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Aikapaikat{% endblock %}
+{% block mainclass %}app{% endblock %}
+{% block content %}
+<div class="layout">
+  <section class="left">
+    <form id="q" class="card controls" onsubmit="return false">
+      <label class="full">Asiakkaan alue
+        <select name="alue">
+          {% for city, items in opts.areas.items() %}
+          <optgroup label="{{ city }}">
+            {% for key, label in items %}
+            <option value="{{ key }}" {% if key == opts.default_area %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </label>
+
+      <fieldset class="seg">
+        <legend>Rytmi</legend>
+        {% for r in opts.rhythms %}
+        <label><input type="radio" name="rytmi" value="{{ r }}" {% if r == opts.default_rhythm %}checked{% endif %}><span>{{ r }} krt/kk</span></label>
+        {% endfor %}
+      </fieldset>
+
+      <fieldset class="seg horizon">
+        <legend>Aikajänne</legend>
+        {% for h in opts.horizons %}
+        <label><input type="radio" name="janne" value="{{ h }}" {% if h == opts.default_horizon %}checked{% endif %}><span>{{ h }} kk</span></label>
+        {% endfor %}
+      </fieldset>
+
+      <div class="row2">
+        <label>Aloitusviikko
+          <select name="vaihe" id="vaihe"><option value="0">…</option></select>
+        </label>
+        <label>Käynnin kesto
+          <select name="kesto">
+            {% for d in opts.durations %}
+            <option value="{{ d }}" {% if d == opts.default_duration %}selected{% endif %}>{{ '%g' % (d / 60) }} h</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" name="ikkunat" value="1"> Ikkunanpesu mukana</label>
+        <label><input type="checkbox" name="lemmikit" value="1"> Kotona lemmikki</label>
+      </div>
+    </form>
+
+    <section class="card gridcard" aria-live="polite">
+      <p id="title" class="muted small">Haetaan…</p>
+      <div id="grid" class="grid" role="grid" aria-label="Viikkokalenteri"></div>
+      <ul class="legend small">
+        <li><i class="sw green"></i>vihreä: tekijä koko jaksolle (luku = tekijöitä)</li>
+        <li><i class="sw yellow"></i>keltainen: vain osa käynneistä (tuuraaja puuttuville)</li>
+        <li><i class="sw red"></i>punainen: ei varattavissa, napauta syy</li>
+      </ul>
+    </section>
+  </section>
+
+  <section class="right">
+    <div id="detail" class="card detail empty">
+      <p class="muted">Napauta ruutua, niin näet sopivat tekijät perusteluineen ja voit varata paikan.</p>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/app.js?v=6"></script>
+{% endblock %}

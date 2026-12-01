@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Kirjaudu{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<section class="card login">
+  <h1>Kirjaudu</h1>
+  <p class="muted">Ensikäynnin tekijä näkee asiakkaan luona, mitkä toistuvat ajat ovat vapaina, ja sopii ajan ja vakiotekijän saman tien.</p>
+  <form method="post" action="/login">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Tunnus <input name="username" autocomplete="username" autocapitalize="none" required></label>
+    <label>Salasana <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" class="primary">Kirjaudu</button>
+  </form>
+  <p class="muted small">Demotunnus on <code>demo</code>. Salasana on annettu erikseen.</p>
+</section>
+{% endblock %}

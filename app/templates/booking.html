@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Varaus {{ b.id }}{% endblock %}
+{% block mainclass %}narrow wide{% endblock %}
+{% block content %}
+<p><a href="/" onclick="if (history.length > 1) { history.back(); return false; }">← Takaisin kalenteriin</a></p>
+<section class="card">
+  <h1>Varaus #{{ b.id }} CRM:ssä</h1>
+  <p class="muted small">Tiedot on haettu CRM-rajapinnasta <code>GET /crm/api/bookings/{{ b.id }}</code> komponentin adapterin kautta.</p>
+  <dl class="facts">
+    <dt>Asiakas</dt><dd>{{ b.customer.name }}, {{ b.customer.address or "osoite puuttuu" }} ({{ area }}){% if b.customer.phone %}, {{ b.customer.phone }}{% endif %}</dd>
+    <dt>Aika</dt><dd>{{ when }}, {{ '%g' % (b.duration_min / 60) }} h</dd>
+    <dt>Vakiotekijä</dt><dd>{{ b.cleaner_name }}</dd>
+    <dt>Tuuraajat</dt>
+    <dd>{% if b.substitutions %}{% for s in b.substitutions %}{{ s.date | fidate }}: {{ s.cleaner_name }}{% if not loop.last %}; {% endif %}{% endfor %}{% else %}ei tarvita{% endif %}</dd>
+    <dt>Avoimet tehtävät</dt>
+    <dd>{% if b.open_tasks %}
+      <ul class="tasks">{% for t in b.open_tasks %}<li>{{ t.date | fidate }}: {{ t.reason }}, tekijä sovitaan erikseen</li>{% endfor %}</ul>
+    {% else %}ei avoimia käyntejä{% endif %}</dd>
+    <dt>Vahvistukset</dt>
+    <dd>{% set a = b.acknowledged %}
+      {% if not (a.late_start or a.contract_end or a.uncovered_visits) %}ei tarvittu{% endif %}
+      {% if a.late_start %}vakiotekijä aloittaa {{ b.main_employment.start | fidate }}, ensimmäiset käynnit hoitaa joku muu<br>{% endif %}
+      {% if a.contract_end %}määräaikainen päättyy {{ b.main_employment.contract_end | fidate }}, jatko sovitaan erikseen<br>{% endif %}
+      {% if a.uncovered_visits %}avoimiksi jäävät käynnit hyväksytty{% endif %}
+    </dd>
+    <dt>Kohdekortti</dt>
+    <dd>
+      <b>Tavoitteet:</b> {{ b.site_card.goals or "–" }}<br>
+      <b>Erityispiirteet:</b> {{ b.site_card.specifics or "–" }}<br>
+      <b>Älä tee:</b> {{ b.site_card.dont or "–" }}<br>
+      <span class="muted small">Kortti näkyy tekijöille: {{ b.site_card.shared_with | join(", ") }}</span>
+    </dd>
+  </dl>
+  <details open>
+    <summary>Rajapinnan vastaus (JSON)</summary>
+    <pre class="json">{{ raw }}</pre>
+  </details>
+</section>
+{% endblock %}
