@@ -4,7 +4,7 @@
 > **Ratkaisu:** puhelimella käytettävä komponentti näyttää CRM:n/ERP:n rajapinnasta vapaat toistuvat paikat koko sopimusjaksolle ja varaa paikan saman tien.
 > **Poikkeus:** jos paikka on vapaa vain osan jaksosta (loma, määräaikainen sopimus), haku näyttää viikot ja ehdottaa tuuraajaa.
 > **Kokeile näin:** kirjaudu (`demo`), vaihda aikajänteeksi 12 kk, napauta keltaista ruutua ke 8–11 ja varaa.
-> **Demo:** `<DEMOLINKKI>` · **Koodi:** `<REPOLINKKI>`
+> **Demo:** https://ensikaynti-demo.onrender.com (ilmaistaso: ensimmäinen avaus voi kestää noin minuutin) · **Koodi:** https://github.com/elissei/kotova-ensikaynti
 
 Selaimessa toimiva minidemo siivousyrityksen vuorosuunnitteluun. Kokenut siivooja tekee uuden asiakkaan ensikäynnin ja sopii samalla toistuvan ajan ja vakiotekijän puhelimellaan. Toimistoon ei tarvitse soittaa.
 
