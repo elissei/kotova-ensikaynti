@@ -8,6 +8,11 @@ Uusi varaus (POST /bookings) suojataan kolmella tavalla:
 * lohkojen päällekkäisyyden tarkistus: tekijällä ei saa olla toista käyntiä samassa lohkossa
 * idempotenssiavain: sama avain palauttaa saman varauksen, joten uudelleenyritys ei tee tuplaa
 Tarkistukset ja kirjoitus tehdään samassa `BEGIN IMMEDIATE` -transaktiossa.
+
+Peruminen (POST /bookings/{id}/cancel) merkitsee varauksen tilaan `peruttu` aikaleimalla, eikä
+riviä poisteta, jotta historia säilyy. Perutut varaukset eivät kuormita kalenteria, eivät estä
+päällekkäisyystarkistuksessa eivätkä näy avoimissa tehtävissä. Perumisessa on samat suojat kuin
+uudessa varauksessa: versiotarkistus (varauksen oma versio) ja idempotenssiavain.
 """
 from __future__ import annotations
 
@@ -26,6 +31,7 @@ from .crm_seed import ensure_fresh
 
 OVERLAP_CHECK_WEEKS = 52   # kuinka pitkälle eteenpäin päällekkäisyydet tarkistetaan
 REASON_CODES = {"ei_aloittanut", "sopimus", "poissa", "varattu", "tunnit"}
+ACTIVE, CANCELLED = "voimassa", "peruttu"
 
 
 def require_token(authorization: str = Header("")) -> None:
@@ -114,12 +120,12 @@ def _subs(conn, booking_id: int) -> list[dict]:
     return [{"date": r["visit_date"], "cleaner_id": r["cleaner_id"], "cleaner_name": r["name"]} for r in rows]
 
 
-def _gaps(conn, booking_id: int) -> list[dict]:
+def _gaps(conn, booking_id: int, cancelled: bool = False) -> list[dict]:
     rows = conn.execute("SELECT g.*, c.name FROM booking_gaps g LEFT JOIN cleaners c ON c.id = g.covered_by"
                         " WHERE booking_id = ? ORDER BY visit_date", (booking_id,)).fetchall()
     return [{"date": r["visit_date"], "reason_code": r["reason_code"], "reason": r["reason"],
              "covered_by": r["covered_by"], "covered_by_name": r["name"],
-             "status": "tuuraaja" if r["covered_by"] else "avoin"} for r in rows]
+             "status": CANCELLED if cancelled else ("tuuraaja" if r["covered_by"] else "avoin")} for r in rows]
 
 
 def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
@@ -135,14 +141,18 @@ def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
         "first_date": r["first_date"],
         "end_date": r["end_date"],
         "source": r["source"],
+        "status": r["status"],
+        "cancelled_at": r["cancelled_at"],
+        "version": r["version"],
+        "cleaner_name": r["cleaner_name"],
+        "created_at": r["created_at"],
         "substitutions": _subs(conn, r["id"]),
     }
     if full:
         c = conn.execute("SELECT * FROM customers WHERE id = ?", (r["customer_id"],)).fetchone()
-        main = conn.execute("SELECT name FROM cleaners WHERE id = ?", (r["cleaner_id"],)).fetchone()
-        gaps = _gaps(conn, r["id"])
-        out["cleaner_name"] = main["name"]
-        out["created_at"] = r["created_at"]
+        main = {"name": r["cleaner_name"]}
+        gaps = _gaps(conn, r["id"], cancelled=r["status"] == CANCELLED)
+        out["cancel_reason"] = r["cancel_reason"]
         out["customer"] = {"id": c["id"], "name": c["name"], "area": c["area"], "address": c["address"],
                            "phone": c["phone"], "pets": bool(c["pets"]), "windows": bool(c["windows"])}
         shared = [main["name"]] + sorted({s["cleaner_name"] for s in out["substitutions"]})
@@ -152,18 +162,30 @@ def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
         out["acknowledged"] = {"late_start": bool(r["ack_start"]), "contract_end": bool(r["ack_contract"]),
                                "uncovered_visits": bool(r["ack_uncovered"])}
         out["gaps"] = gaps
-        out["open_tasks"] = [g for g in gaps if g["status"] == "avoin"]
+        out["open_tasks"] = [g for g in gaps if g["status"] == "avoin"]   # perutulla ei avoimia tehtäviä
     return out
 
 
-BOOKING_SQL = "SELECT b.*, cu.name AS customer_name FROM bookings b JOIN customers cu ON cu.id = b.customer_id"
+BOOKING_SQL = ("SELECT b.*, cu.name AS customer_name, cl.name AS cleaner_name FROM bookings b"
+               " JOIN customers cu ON cu.id = b.customer_id JOIN cleaners cl ON cl.id = b.cleaner_id")
 
 
 @router.get("/bookings")
 def list_bookings(start: date | None = Query(None, alias="from"), end: date | None = Query(None, alias="to"),
+                  status: str = Query(ACTIVE, pattern="^(voimassa|peruttu|kaikki)$"),
+                  source: str | None = Query(None, max_length=40),
                   conn: sqlite3.Connection = Depends(get_conn)):
-    """Toistuvat varaukset, jotka ovat voimassa annetulla välillä."""
+    """Toistuvat varaukset, jotka ovat voimassa annetulla välillä.
+
+    Oletuksena vain voimassa olevat (kalenterin kuormitus). `status=kaikki` tuo myös perutut
+    (esim. lista tehdyistä varauksista), ja `source` rajaa varaukset lähteen mukaan."""
     sql, args = BOOKING_SQL + " WHERE 1=1", []
+    if status != "kaikki":
+        sql += " AND b.status = ?"
+        args.append(status)
+    if source:
+        sql += " AND b.source = ?"
+        args.append(source)
     if start:
         sql += " AND (b.end_date IS NULL OR b.end_date >= ?)"
         args.append(start.isoformat())
@@ -189,7 +211,7 @@ def open_tasks(conn: sqlite3.Connection = Depends(get_conn)):
         "SELECT g.visit_date, g.reason_code, g.reason, b.id AS booking_id, b.block, cu.name AS customer_name,"
         " c.name AS cleaner_name FROM booking_gaps g JOIN bookings b ON b.id = g.booking_id"
         " JOIN customers cu ON cu.id = b.customer_id JOIN cleaners c ON c.id = b.cleaner_id"
-        " WHERE g.covered_by IS NULL ORDER BY g.visit_date").fetchall()
+        " WHERE g.covered_by IS NULL AND b.status = 'voimassa' ORDER BY g.visit_date").fetchall()
     return {"open_tasks": [dict(r) for r in rows]}
 
 
@@ -250,7 +272,8 @@ def _occurs(first: date, step: int, end: date | None, d: date) -> bool:
 def _overlaps(conn, body: BookingIn, work: dict[int, set[date]]) -> list[dict]:
     """Onko jollakin tekijällä jo käynti samassa lohkossa niinä päivinä, joina hän tekisi tämän käynnin."""
     rows = conn.execute("SELECT id, cleaner_id, first_date, step_weeks, end_date FROM bookings"
-                        " WHERE weekday = ? AND block = ?", (body.weekday, body.block)).fetchall()
+                        " WHERE weekday = ? AND block = ? AND status = 'voimassa'",
+                        (body.weekday, body.block)).fetchall()
     out = []
     for r in rows:
         subs = {date.fromisoformat(s["visit_date"]): s["cleaner_id"] for s in conn.execute(
@@ -385,3 +408,66 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
         raise
     return {"booking_id": bid, "customer_id": cust, "versions": versions,
             "open_tasks": sum(1 for g in body.gaps if g.date not in sub_by_date)}
+
+
+# ------------------------------------------------------------------ peruminen
+
+class CancelIn(BaseModel):
+    # varauksen versio, jonka kutsuja näki (GET /bookings/{id} → version)
+    expected_version: int
+    idempotency_key: str | None = Field(None, min_length=8, max_length=64)
+    reason: str = Field("", max_length=200)
+
+
+@router.post("/bookings/{booking_id}/cancel")
+def cancel_booking(booking_id: int, body: CancelIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Varauksen peruminen (soft delete): tila `peruttu`, aikaleima ja syy. Rivi, tuuraukset ja
+    puuttuvat käynnit jäävät historiaan, mutta eivät enää kuormita kalenteria.
+
+    POST eikä DELETE, koska kyse on tilasiirtymästä: varaus on olemassa perumisen jälkeenkin
+    (GET palauttaa sen), ja kutsussa kulkee runko (versio, idempotenssiavain, syy), jota
+    DELETE-kutsuissa ei kaikkialla tueta."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        r = conn.execute(BOOKING_SQL + " WHERE b.id = ?", (booking_id,)).fetchone()
+        if r is None:
+            conn.execute("ROLLBACK")
+            raise HTTPException(404, "Varausta ei löydy")
+        info = {"booking_id": r["id"], "customer_name": r["customer_name"], "cleaner_name": r["cleaner_name"],
+                "weekday": r["weekday"], "block": r["block"], "step_weeks": r["step_weeks"]}
+        if r["status"] == CANCELLED:
+            # Jo peruttu: idempotentti vastaus. Tarkistetaan ennen versiota, koska peruminen kasvattaa
+            # versiota ja uudelleenyritys vanhalla versiolla saisi muuten 409:n.
+            conn.execute("ROLLBACK")
+            same = bool(body.idempotency_key) and body.idempotency_key == r["cancel_key"]
+            return {**info, "status": CANCELLED, "cancelled_at": r["cancelled_at"], "version": r["version"],
+                    "replayed": same, "already_cancelled": not same}
+        if body.idempotency_key and conn.execute("SELECT 1 FROM bookings WHERE cancel_key = ?",
+                                                 (body.idempotency_key,)).fetchone():
+            conn.execute("ROLLBACK")
+            raise HTTPException(422, "Sama perumisen tunniste on jo käytetty toisessa varauksessa")
+        if r["version"] != body.expected_version:
+            conn.execute("ROLLBACK")
+            return JSONResponse(status_code=409, content={
+                "kind": "version",
+                "conflicts": [{"booking_id": r["id"], "name": r["cleaner_name"], "expected": body.expected_version,
+                               "current": r["version"]}],
+                "detail": "Varausta on muutettu sen jälkeen, kun se haettiin. Hae tilanne uudelleen."})
+        now = now_iso()
+        conn.execute("UPDATE bookings SET status = ?, cancelled_at = ?, cancel_reason = ?, cancel_key = ?"
+                     " WHERE id = ?", (CANCELLED, now, body.reason.strip(), body.idempotency_key, booking_id))
+        involved = {r["cleaner_id"]} | {s["cleaner_id"] for s in _subs(conn, booking_id)}
+        marks = ",".join("?" * len(involved))
+        # Vapautuneet viikot muuttavat tekijöiden kalenteria: versio kasvaa, jotta auki olevat haut huomaavat sen.
+        conn.execute(f"UPDATE cleaners SET version = version + 1 WHERE id IN ({marks})", list(involved))
+        versions = {str(x["id"]): x["version"] for x in conn.execute(
+            f"SELECT id, version FROM cleaners WHERE id IN ({marks})", list(involved))}
+        new_version = conn.execute("SELECT version FROM bookings WHERE id = ?", (booking_id,)).fetchone()[0]
+        conn.execute("COMMIT")
+    except HTTPException:
+        raise
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {**info, "status": CANCELLED, "cancelled_at": now, "version": new_version, "versions": versions,
+            "replayed": False, "already_cancelled": False}

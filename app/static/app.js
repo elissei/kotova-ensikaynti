@@ -56,8 +56,15 @@
   }
 
   // Valinnat osoiteriville: paluu varaussivulta tai sivun päivitys säilyttää näkymän.
+  // Jos osoitteessa ei ole valintoja (esim. linkki "Kalenteriin" varauslistalta), käytetään istunnon
+  // viimeisimpiä valintoja. Muisti on vain selaimen välilehdellä, ei kalenteridataa.
+  const VIEW_KEY = "ensikaynti-nakyma";
   function restoreParams() {
-    const u = new URLSearchParams(location.search);
+    let search = location.search;
+    if (!search) {
+      try { search = sessionStorage.getItem(VIEW_KEY) || ""; } catch (e) { search = ""; }
+    }
+    const u = new URLSearchParams(search);
     for (const [k, v] of u.entries()) {
       form.querySelectorAll(`[name="${CSS.escape(k)}"]`).forEach((el) => {
         if (el.type === "radio") el.checked = el.value === v;
@@ -72,6 +79,7 @@
   async function loadGrid(opts = {}) {
     const my = ++gridReq;
     history.replaceState(null, "", "/?" + qs(params()));
+    try { sessionStorage.setItem(VIEW_KEY, "?" + qs(params())); } catch (e) { /* ei muistia: oletusnäkymä */ }
     gridEl.classList.add("loading");
     try {
       const g = await getJSON("/api/kalenteri?" + qs(params()));
@@ -336,4 +344,6 @@
 
   restoreParams();
   loadGrid();
+  // Paluu varaussivulta (esim. perumisen jälkeen) voi tulla selaimen välimuistista: haetaan luvut uudelleen.
+  window.addEventListener("pageshow", (e) => { if (e.persisted) loadGrid({ highlight: true }); });
 })();

@@ -1,4 +1,4 @@
-"""Arvioijan kokeilupolku (SUUNNITELMA.md, kohta 9) päästä päähän.
+"""Arvioijan kokeilupolku (SUUNNITELMA.md, kohta 9) päästä päähän, lopuksi varauksen peruminen.
 
 Data luodaan suhteessa päivään, ja Render luo sen uudelleen joka käynnistyksellä.
 Siksi polku tarkistetaan usealla "tällä päivällä".
@@ -71,5 +71,12 @@ def test_trail(offset):
             assert red["status"] == "red" and red["reason"] and red["nearest"]
             rd = c.get("/api/ruutu", params={**Q3, "pv": 4, "lohko": 2}).json()
             assert rd["reason_lines"]
+
+            # 6. peruminen: varaus löytyy listasta, ja perumisen jälkeen luku palaa (2 → 3)
+            assert f"/varaus/{crm['id']}" in c.get("/varaukset").text
+            r = c.post(f"/api/varaus/{crm['id']}/peru", headers={"X-CSRF-Token": tok},
+                       json={"version": crm["version"], "idempotency_key": f"polku-peru-{offset}"})
+            assert r.status_code == 200, r.text
+            assert cells(c, Q12)[(2, 0)]["count"] == 3
     finally:
         clock.override = None

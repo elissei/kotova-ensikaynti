@@ -35,7 +35,11 @@ CREATE TABLE IF NOT EXISTS bookings (
     main_start TEXT, main_contract_end TEXT,     -- vakiotekijän työsuhde varaushetkellä
     ack_start INTEGER NOT NULL DEFAULT 0,        -- vahvistettu: vakiotekijä aloittaa myöhemmin
     ack_contract INTEGER NOT NULL DEFAULT 0,     -- vahvistettu: määräaikainen päättyy kesken
-    ack_uncovered INTEGER NOT NULL DEFAULT 0);   -- vahvistettu: käyntejä jää ilman tekijää
+    ack_uncovered INTEGER NOT NULL DEFAULT 0,    -- vahvistettu: käyntejä jää ilman tekijää
+    status TEXT NOT NULL DEFAULT 'voimassa',     -- voimassa | peruttu (peruttua ei poisteta: historia säilyy)
+    cancelled_at TEXT, cancel_reason TEXT,
+    cancel_key TEXT,                             -- perumisen idempotenssiavain
+    version INTEGER NOT NULL DEFAULT 1);         -- varauksen oma versio (perumisen versiotarkistus)
 CREATE TABLE IF NOT EXISTS substitutions (
     id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id),
     visit_date TEXT NOT NULL, cleaner_id INTEGER NOT NULL REFERENCES cleaners(id));
@@ -60,6 +64,36 @@ CREATE TRIGGER IF NOT EXISTS tr_employment AFTER UPDATE OF employment, start_dat
 CREATE INDEX IF NOT EXISTS ix_subs_booking ON substitutions(booking_id);
 """
 
+# Perumisen sarakkeet lisätään myös aiemmin luotuun kantaan (ALTER TABLE ei osaa UNIQUE-saraketta,
+# joten avaimen ainutkertaisuus on indeksinä).
+BOOKING_COLUMNS = {
+    "status": "TEXT NOT NULL DEFAULT 'voimassa'",
+    "cancelled_at": "TEXT",
+    "cancel_reason": "TEXT",
+    "cancel_key": "TEXT",
+    "version": "INTEGER NOT NULL DEFAULT 1",
+}
+
+SCHEMA_AFTER = """
+CREATE UNIQUE INDEX IF NOT EXISTS ix_bookings_cancel_key ON bookings(cancel_key);
+CREATE INDEX IF NOT EXISTS ix_bookings_slot ON bookings(weekday, block, status);
+-- Varauksen versio kasvaa, kun varaus, sen tuuraukset tai puuttuvat käynnit muuttuvat
+-- (rajapinta, ERP:n oma käyttöliittymä, tuonti). Perumisen versiotarkistus nojaa tähän.
+CREATE TRIGGER IF NOT EXISTS tr_booking_upd AFTER UPDATE OF cleaner_id, weekday, block, duration_min,
+    step_weeks, first_date, end_date, status ON bookings
+    BEGIN UPDATE bookings SET version = version + 1 WHERE id = NEW.id; END;
+CREATE TRIGGER IF NOT EXISTS tr_sub_ins AFTER INSERT ON substitutions
+    BEGIN UPDATE bookings SET version = version + 1 WHERE id = NEW.booking_id; END;
+CREATE TRIGGER IF NOT EXISTS tr_sub_upd AFTER UPDATE ON substitutions
+    BEGIN UPDATE bookings SET version = version + 1 WHERE id IN (OLD.booking_id, NEW.booking_id); END;
+CREATE TRIGGER IF NOT EXISTS tr_sub_del AFTER DELETE ON substitutions
+    BEGIN UPDATE bookings SET version = version + 1 WHERE id = OLD.booking_id; END;
+CREATE TRIGGER IF NOT EXISTS tr_gap_upd AFTER UPDATE ON booking_gaps
+    BEGIN UPDATE bookings SET version = version + 1 WHERE id IN (OLD.booking_id, NEW.booking_id); END;
+CREATE TRIGGER IF NOT EXISTS tr_gap_del AFTER DELETE ON booking_gaps
+    BEGIN UPDATE bookings SET version = version + 1 WHERE id = OLD.booking_id; END;
+"""
+
 
 def connect(path: Path | str | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path or config.DB_PATH), check_same_thread=False, timeout=10,
@@ -76,6 +110,11 @@ def init(conn: sqlite3.Connection) -> None:
         for t in ("substitutions", "booking_gaps", "bookings", "customers", "absences", "cleaners", "meta"):
             conn.execute(f"DROP TABLE IF EXISTS {t}")
     conn.executescript(SCHEMA)
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(bookings)")}
+    for col, decl in BOOKING_COLUMNS.items():
+        if col not in have:
+            conn.execute(f"ALTER TABLE bookings ADD COLUMN {col} {decl}")
+    conn.executescript(SCHEMA_AFTER)
 
 
 def get_meta(conn: sqlite3.Connection, key: str) -> str | None:

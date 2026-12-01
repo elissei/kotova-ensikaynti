@@ -143,9 +143,22 @@ class CrmClient:
                                                   c.get("/crm/api/bookings", params=rng))
         except httpx.HTTPError:
             raise CrmUnavailable()
+        # CRM palauttaa oletuksena vain voimassa olevat; perutut suodatetaan varmuuden vuoksi myös tässä,
+        # jotta peruttu varaus ei koskaan kuormita kalenteria.
         return Snapshot(cleaners=[to_cleaner(x) for x in self._check(rc)["cleaners"]],
                         absences=[to_absence(x) for x in self._check(ra)["absences"]],
-                        bookings=[to_booking(x) for x in self._check(rb)["bookings"]])
+                        bookings=[to_booking(x) for x in self._check(rb)["bookings"]
+                                  if x.get("status", "voimassa") == "voimassa"])
+
+    async def list_bookings(self, source: str | None = None, status: str = "kaikki") -> list[dict]:
+        """Varauslista (myös perutut, jos status=kaikki). Ei käytetä kalenterin laskentaan."""
+        params = {"status": status} | ({"source": source} if source else {})
+        try:
+            async with self._client() as c:
+                r = await c.get("/crm/api/bookings", params=params)
+        except httpx.HTTPError:
+            raise CrmUnavailable()
+        return self._check(r)["bookings"]
 
     async def get_booking(self, booking_id: int) -> dict:
         try:
@@ -168,4 +181,19 @@ class CrmClient:
                 if i == attempts - 1:
                     raise CrmUnavailable("CRM ei vastannut. Varaus voi olla kesken: yritä uudelleen samalla "
                                          "lomakkeella, niin tuplavarausta ei synny.")
+        raise CrmUnavailable()
+
+    async def cancel_booking(self, booking_id: int, payload: dict, retries: int = 1) -> dict:
+        """Varauksen peruminen. Sama uudelleenyritys kuin uudessa varauksessa: idempotenssiavaimen
+        kanssa CRM palauttaa saman tuloksen, jos ensimmäinen kutsu ehti perille."""
+        attempts = 1 + (retries if payload.get("idempotency_key") else 0)
+        for i in range(attempts):
+            try:
+                async with self._client() as c:
+                    r = await c.post(f"/crm/api/bookings/{booking_id}/cancel", json=payload)
+                return self._check(r)
+            except httpx.HTTPError:
+                if i == attempts - 1:
+                    raise CrmUnavailable("CRM ei vastannut. Peruminen voi olla kesken: yritä uudelleen, "
+                                         "niin varaus perutaan vain kerran.")
         raise CrmUnavailable()

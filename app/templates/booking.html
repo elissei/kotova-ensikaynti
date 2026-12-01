@@ -2,10 +2,15 @@
 {% block title %}Varaus {{ b.id }}{% endblock %}
 {% block mainclass %}narrow wide{% endblock %}
 {% block content %}
-<p><a href="/" onclick="if (history.length > 1) { history.back(); return false; }">← Takaisin kalenteriin</a></p>
+<p class="backlinks"><a href="/" onclick="if (history.length > 1) { history.back(); return false; }">← Takaisin</a>
+  <a href="/">Kalenteri</a> <a href="/varaukset">Tehdyt varaukset</a></p>
 <section class="card">
-  <h1>Varaus #{{ b.id }} CRM:ssä</h1>
+  <h1>Varaus #{{ b.id }} CRM:ssä {% if b.status == "peruttu" %}<span class="badge cancelled">Peruttu</span>{% endif %}</h1>
   <p class="muted small">Tiedot on haettu CRM-rajapinnasta <code>GET /crm/api/bookings/{{ b.id }}</code> komponentin adapterin kautta.</p>
+  {% if b.status == "peruttu" %}
+  <p class="warnbox">Varaus peruttiin {{ cancelled_at }}{% if b.cancel_reason %} (syy: {{ b.cancel_reason }}){% endif %}.
+    Käynnit eivät enää kuormita tekijöiden kalenteria. Tiedot säilyvät CRM:ssä historiana.</p>
+  {% endif %}
   <dl class="facts">
     <dt>Asiakas</dt><dd>{{ b.customer.name }}, {{ b.customer.address or "osoite puuttuu" }} ({{ area }}){% if b.customer.phone %}, {{ b.customer.phone }}{% endif %}</dd>
     <dt>Aika</dt><dd>{{ when }}, {{ '%g' % (b.duration_min / 60) }} h</dd>
@@ -31,9 +36,38 @@
       <span class="muted small">Kortti näkyy tekijöille: {{ b.site_card.shared_with | join(", ") }}</span>
     </dd>
   </dl>
+  {% if b.status != "peruttu" %}
+  <div class="cancelbar">
+    <button type="button" class="danger" id="cancel-open">Peru varaus</button>
+  </div>
+  <dialog id="cancel-dialog" class="confirm" aria-labelledby="cancel-title"
+          data-id="{{ b.id }}" data-version="{{ b.version }}">
+    <form method="dialog" id="cancel-form">
+      <h2 id="cancel-title">Perutaanko varaus #{{ b.id }}?</h2>
+      <dl class="facts">
+        <dt>Asiakas</dt><dd>{{ b.customer.name }}</dd>
+        <dt>Tekijä</dt><dd>{{ b.cleaner_name }}{% if b.substitutions %} (+ tuuraajat {{ b.substitutions | length }} käynnillä){% endif %}</dd>
+        <dt>Aika</dt><dd>{{ slot }}, {{ '%g' % (b.duration_min / 60) }} h, alkaen {{ first_text }}</dd>
+        <dt>Rytmi</dt><dd>{{ rhythm }}</dd>
+      </dl>
+      <p class="small muted">Kaikki tulevat käynnit perutaan ja aika vapautuu kalenteriin. Varaus jää CRM:ään tilaan "peruttu".</p>
+      <label>Perumisen syy (valinnainen)
+        <input type="text" name="reason" maxlength="200" autocomplete="off">
+      </label>
+      <p id="cancel-msg" class="flash err" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="cancel-close">Älä peru</button>
+        <button type="submit" class="danger" id="cancel-confirm">Peru varaus</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
   <details open>
     <summary>Rajapinnan vastaus (JSON)</summary>
     <pre class="json">{{ raw }}</pre>
   </details>
 </section>
+{% endblock %}
+{% block scripts %}
+<script src="/static/varaus.js?v=2"></script>
 {% endblock %}

@@ -10,7 +10,7 @@ import json
 import secrets
 import time
 from collections import defaultdict, deque
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -66,7 +66,7 @@ def require_api_user(request: Request) -> None:
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
     ctx.update(request=request, csrf=csrf_token(request), user=request.session.get("user"),
-               flash=request.session.pop("flash", None))
+               flash=request.session.pop("flash", None), notice=request.session.pop("notice", None))
     return templates.TemplateResponse(request, name, ctx)
 
 
@@ -152,11 +152,46 @@ async def booking_page(request: Request, booking_id: int):
     except CrmError as e:
         return HTMLResponse(f"<p>{e.detail}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
     first = date.fromisoformat(b["first_date"])
+    slot = f"{config.WEEKDAY_NAMES[b['weekday']]} {block_label(b['block'])}"
+    rhythm = step_text(b["step_weeks"])
+    first_text = f"{search.fi_date(first)} (vk {iso_week(first)})"
     return render(request, "booking.html", b=b, raw=json.dumps(b, ensure_ascii=False, indent=2),
-                  when=f"{config.WEEKDAY_NAMES[b['weekday']]} {block_label(b['block'])}, "
-                       f"{RHYTHM_TEXT[{1: 4, 2: 2, 4: 1}[b['step_weeks']]]}, ensimmäinen käynti "
-                       f"{search.fi_date(first)} (vk {iso_week(first)})",
+                  when=f"{slot}, {rhythm}, ensimmäinen käynti {first_text}", slot=slot, rhythm=rhythm,
+                  first_text=first_text, cancelled_at=fi_timestamp(b.get("cancelled_at")),
                   area=config.AREAS.get(b["customer"]["area"], ("?",))[0])
+
+
+def step_text(step_weeks: int) -> str:
+    return RHYTHM_TEXT[{1: 4, 2: 2, 4: 1}[step_weeks]]
+
+
+def fi_timestamp(iso: str | None) -> str | None:
+    """CRM:n aikaleima (ISO) muotoon 1.12.2026 klo 14.05."""
+    if not iso:
+        return None
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return f"{t.day}.{t.month}.{t.year} klo {t.hour}.{t.minute:02d}"
+
+
+@router.get("/varaukset", response_class=HTMLResponse)
+async def bookings_page(request: Request):
+    """Tehdyt varaukset: tämän komponentin kautta tehdyt varaukset CRM:stä, myös perutut."""
+    if not logged_in(request):
+        return RedirectResponse("/login", status_code=303)
+    try:
+        rows = await crm(request).list_bookings(source="ensikaynti", status="kaikki")
+    except CrmError as e:
+        return HTMLResponse(f"<p>{e.detail}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
+    items = [{"id": b["id"], "customer": b["customer_name"], "cleaner": b["cleaner_name"],
+              "slot": f"{config.WEEKDAYS[b['weekday']]} {block_label(b['block'])}",
+              "rhythm": step_text(b["step_weeks"]), "first": search.fi_short(date.fromisoformat(b["first_date"])),
+              "cancelled": b["status"] == "peruttu", "cancelled_at": fi_timestamp(b.get("cancelled_at"))}
+             for b in sorted(rows, key=lambda b: b["id"], reverse=True)]
+    return render(request, "bookings.html", items=items,
+                  active=sum(1 for i in items if not i["cancelled"]))
 
 
 # ------------------------------------------------------------------ haun parametrit
@@ -447,3 +482,47 @@ async def api_book(request: Request):
         msg = "Varaus oli jo tallentunut CRM:ään (sama lomake), uutta ei tehty."
     return {"ok": True, "booking_id": res["booking_id"], "url": f"/varaus/{res['booking_id']}", "message": msg,
             "replayed": bool(res.get("replayed"))}
+
+
+@router.post("/api/varaus/{booking_id}/peru")
+async def api_cancel(request: Request, booking_id: int):
+    """Varauksen peruminen varaussivulta. Sama käsittely kuin varauksessa: istunto, CSRF,
+    idempotenssiavain, 409 → tilanne haetaan uudelleen, CRM:n katkos → 503."""
+    require_api_user(request)
+    if not _csrf_ok(request, request.headers.get("x-csrf-token", "")):
+        raise HTTPException(400, "Lomakkeen tarkiste puuttuu tai on vanhentunut. Lataa sivu uudelleen.")
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise TypeError
+        version = int(body["version"])
+        key = body.get("idempotency_key")
+        key = str(key) if key else None
+        reason = str(body.get("reason") or "").strip()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return _bad("Virheellinen pyyntö. Lataa sivu uudelleen.", 400)
+    if key is not None and not 8 <= len(key) <= 64:
+        return _bad("Virheellinen lomaketunniste. Lataa sivu uudelleen.", 400)
+    if len(reason) > 200:
+        return _bad("Liian pitkä teksti: Perumisen syy")
+    payload = {"expected_version": version, "idempotency_key": key, "reason": reason}
+    try:
+        res = await crm(request).cancel_booking(booking_id, payload)
+    except CrmConflict:
+        msg = ("Varausta on muutettu sen jälkeen, kun avasit sivun, joten sitä ei peruttu. "
+               "Tiedot haettiin uudelleen: tarkista ne ja peru tarvittaessa uudelleen.")
+        request.session["flash"] = msg
+        return JSONResponse({"error": msg, "conflict": True}, status_code=409)
+    except CrmError as e:
+        return crm_error(e)
+    what = f"{cell_label(res['weekday'], res['block'])}, {step_text(res['step_weeks'])}"
+    if res.get("already_cancelled"):
+        msg = f"Varaus #{booking_id} oli jo peruttu, joten mitään ei muutettu."
+    elif res.get("replayed"):
+        msg = f"Varaus #{booking_id} oli jo peruttu tällä lomakkeella, joten mitään ei muutettu."
+    else:
+        msg = (f"Varaus #{booking_id} peruttu ({res['customer_name']}, {what}). "
+               f"Aika on taas vapaana kalenterissa.")
+    request.session["notice"] = msg
+    return {"ok": True, "booking_id": booking_id, "message": msg, "status": res["status"],
+            "replayed": bool(res.get("replayed")), "already_cancelled": bool(res.get("already_cancelled"))}

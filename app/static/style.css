@@ -150,3 +150,33 @@ pre.json { background: #1d2320; color: #dfe9e3; padding: 12px; border-radius: 8p
   .card { padding: 10px; }
   .cell small { font-size: 10px; }
 }
+
+/* tehdyt varaukset ja peruminen */
+.navlink { color: inherit; display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+.backlinks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.backlinks a { display: inline-flex; align-items: center; min-height: 44px; }
+.badge { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 8px; vertical-align: 3px; }
+.badge.cancelled { background: var(--red); color: var(--red-ink); border: 1px solid var(--red-line); }
+.badge.active { background: var(--green); color: var(--green-ink); border: 1px solid var(--green-line); }
+.cancelbar { margin: 14px 0 6px; }
+button.danger { background: #a32626; color: #fff; border: 0; border-radius: 8px; padding: 11px 16px; font: inherit;
+  font-weight: 600; min-height: 44px; cursor: pointer; }
+button.danger:disabled { opacity: .6; }
+button.secondary { background: #fff; color: var(--ink); border: 1px solid #c9cfc9; border-radius: 8px; padding: 11px 16px;
+  font: inherit; min-height: 44px; cursor: pointer; }
+dialog.confirm { border: 0; border-radius: var(--radius); padding: 16px; width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 10px 40px rgba(0, 0, 0, .25); }
+dialog.confirm::backdrop { background: rgba(0, 0, 0, .45); }
+dialog.confirm h2 { margin-top: 0; font-size: 18px; }
+.dialog-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
+.dialog-actions button { flex: 1 1 140px; }
+.blist { list-style: none; margin: 0; padding: 0; }
+.blist li + li { border-top: 1px solid var(--line); }
+.blist a { display: grid; gap: 2px; padding: 10px 2px; color: var(--ink); text-decoration: none; min-height: 44px; }
+.blist a:hover .bl-main b { text-decoration: underline; }
+.blist li.cancelled .bl-main { color: var(--muted); text-decoration: line-through; }
+.blist .badge { justify-self: start; }
+@media (max-width: 480px) {
+  .brand small, .logout .who { display: none; }
+  .facts { grid-template-columns: 90px 1fr; }
+}

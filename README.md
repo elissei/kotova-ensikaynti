@@ -23,6 +23,7 @@ Demossa ensikäynnin tekijä valitsee alueen, rytmin, käynnin keston ja aikajä
 3. Napauta keltaista ruutua **ke 8–11**. Paras tekijä Sari Laaksonen kattaa 24/26 käyntiä. Hän on kesälomalla kahdella käyntiviikolla, ja haku ehdottaa niille tuuraajan. Viikkonauha näyttää jokaisen käyntiviikon. Sininen viikko tarkoittaa tuuraajaa.
 4. Valitse Sari, täytä asiakkaan nimi ja kohdekortti ja varaa. Ruudun luku pienenee (3 → 2) ja ruutu välähtää. Linkki "Näytä varaus CRM:ssä" näyttää varauksen sellaisena kuin CRM-rajapinta sen palauttaa. Kohdekortti on jaettu myös tuuraajalle.
 5. Napauta punaista ruutua **pe 14–17**. Näet syyn ("kaikki varattu"), tekijäkohtaiset syyt ja painikkeen lähimpään vihreään vaihtoehtoon.
+6. Avaa yläpalkista **Tehdyt varaukset**, valitse äsken tehty varaus ja paina **Peru varaus**: vahvistusdialogi näyttää asiakkaan, tekijän, ajan ja rytmin, ja perumisen jälkeen ke 8–11 -ruudun luku palaa (2 → 3).
 
 Lisäksi kannattaa kokeilla:
 
@@ -56,7 +57,7 @@ selain ──► / (komponentti: web.py) ──► adapter.py (httpx) ──► 
 - **`/crm/api` (demo-CRM).** Token-suojattu JSON-rajapinta (`Authorization: Bearer …`). Se esittää yrityksen omaa CRM:ää/ERP:tä.
   - `GET /crm/api/cleaners`: siivoojat, työsuhteet, työajat, taidot ja kalenterin versio.
   - `GET /crm/api/absences?from=&to=`: poissaolot.
-  - `GET /crm/api/bookings?from=&to=`: toistuvat varaukset ja tuuraukset.
+  - `GET /crm/api/bookings?from=&to=&status=&source=`: toistuvat varaukset ja tuuraukset. Oletuksena vain voimassa olevat (kalenterin kuormitus). `status=kaikki` tuo myös perutut, ja `source=ensikaynti` rajaa tämän komponentin tekemiin.
   - `GET /crm/api/bookings/{id}`: varaus, asiakas, kohdekortti, vakiotekijän puuttuvat käynnit syineen (`gaps`), avoimet tehtävät (`open_tasks`) ja vahvistukset (`acknowledged`).
   - `POST /crm/api/bookings`: uusi varaus. Siinä on kolme suojaa:
     - **Versiotarkistus.** Kutsussa kerrotaan `expected_versions`, eli minkä version kunkin tekijän kalenterista kutsuja näki. Versio kasvaa, kun tekijälle tehdään varaus tai kun hänen poissaolonsa tai työsuhteensa muuttuu (SQLite-triggerit, joten myös muut kanavat kuin tämä rajapinta kasvattavat versiota). Jos versio on muuttunut, vastaus on **409** (`kind: version`).
@@ -64,10 +65,15 @@ selain ──► / (komponentti: web.py) ──► adapter.py (httpx) ──► 
     - **Idempotenssiavain.** Lomake luo avaimen kerran. Jos sama avain tulee uudelleen (esim. yhteys katkesi ja käyttäjä painaa uudelleen), CRM palauttaa jo tehdyn varauksen eikä tee tuplaa.
 
     Tarkistukset ja kirjoitus tehdään samassa `BEGIN IMMEDIATE` -transaktiossa. Jos vakiotekijältä puuttuu käyntejä, kutsun pitää kertoa ne syineen sekä vahvistukset: myöhemmin alkava työsuhde, kesken päättyvä määräaikainen sopimus ja ilman tekijää jäävät käynnit. Tuuraamattomat käynnit tallentuvat avoimiksi tehtäviksi.
+  - `POST /crm/api/bookings/{id}/cancel`: varauksen peruminen. Kutsu on POST eikä DELETE, koska kyse on tilasiirtymästä: varaus jää CRM:ään (tila `peruttu`, aikaleima `cancelled_at` ja syy), jotta historia ja audit säilyvät, ja kutsussa kulkee runko (versio, idempotenssiavain, syy), jota DELETE-kutsuissa ei kaikkialla tueta.
+    - **Versiotarkistus.** Kutsussa kerrotaan `expected_version`, eli varauksen oma versio, jonka kutsuja näki. Versio kasvaa, kun varaus, sen tuuraukset tai puuttuvat käynnit muuttuvat (triggerit). Tekijän kalenterin muut muutokset eivät estä perumista. Ristiriidasta tulee **409**.
+    - **Idempotenssi.** Jo peruttu varaus palauttaa 200:n ja tiedon `replayed` (sama avain) tai `already_cancelled` (joku muu perui), eikä mitään muuteta toiseen kertaan.
+    - Perutun varauksen viikot vapautuvat: se ei enää kuormita kalenteria eikä estä päällekkäisyystarkistuksessa, ja sen tuuraukset ja avoimet tehtävät poistuvat käytöstä (ne jäävät varaukselle historiaksi). Vakiotekijän ja tuuraajien versio kasvaa.
   - `GET /crm/api/open-tasks`: käynnit, joille ei ole tekijää (toimiston työjono).
   - `POST /crm/api/absences`: poissaolon kirjaus, joka kasvattaa tekijän versiota. Rajapintaa käytetään testeissä esittämään "joku muu muuttaa kalenteria".
 - **`/` (komponentti).** Käyttöliittymä ja hakulogiikka. Komponentti lukee ja kirjoittaa **vain CRM-rajapinnan kautta** (`adapter.py`, httpx). Demossa kutsut kulkevat saman prosessin läpi `ASGITransport`illa. Oikeaan järjestelmään liitettäessä asetetaan `CRM_BASE_URL` ja `CRM_API_TOKEN`. Testi `test_architecture.py` varmistaa, ettei komponentti tuo CRM:n tietokantamoduuleja.
 - Varaus kulkee näin: selain → `POST /api/varaa` (istunto + CSRF) → komponentti tarkistaa valinnan, tuuraajat ja vahvistukset tuoreella datalla → `POST /crm/api/bookings` niillä versioilla, jotka käyttäjä näki ruudussa.
+- Peruminen kulkee näin: **Tehdyt varaukset** (`/varaukset`) tai varauksen linkki → varaussivu → **Peru varaus** ja vahvistusdialogi → `POST /api/varaus/{id}/peru` (istunto + CSRF, idempotenssiavain luodaan kerran sivua kohden) → `POST /crm/api/bookings/{id}/cancel` sillä varauksen versiolla, jonka käyttäjä näki sivulla. Onnistumisen tai 409:n jälkeen sivu ladataan uudelleen CRM:stä. 503:n jälkeen käyttäjä voi yrittää uudelleen samalla avaimella, eikä varausta peruta kahdesti. Kalenterin luvut haetaan uudelleen, kun käyttäjä palaa kalenteriin.
 - **Virhetilanteet.**
   - Jos CRM ei vastaa (aikakatkaisu, yhteysvirhe), komponentti palauttaa selkeän 503-viestin.
   - Jos varauksen vastaus katoaa matkalla, adapteri yrittää kerran uudelleen samalla idempotenssiavaimella.
@@ -84,7 +90,7 @@ Tiedostot:
 | `app/web.py` | kirjautuminen, sivut ja komponentin JSON-reitit |
 | `app/crm_api.py`, `crm_db.py`, `crm_seed.py` | demo-CRM: rajapinta, tietokanta ja esimerkkidata |
 | `app/config.py` | alueet, aikalohkot, jänteet, kynnys ja pisteytyksen painot |
-| `app/static/app.js` | kevyt JavaScript ilman kehystä |
+| `app/static/app.js`, `varaus.js` | kevyt JavaScript ilman kehystä (kalenteri; perumisen vahvistusdialogi) |
 
 ## Liitos oikeaan järjestelmään
 
@@ -97,11 +103,12 @@ Komponentti saa työkalenterin tiedot aina ajantasaisina rajapinnan kautta. Sill
 - Tuotannossa sama adapteri osoitetaan ERP:n rajapintaan ympäristömuuttujilla:
   - `CRM_BASE_URL` on rajapinnan osoite, esim. `https://erp.example.fi`. Kun muuttuja on tyhjä, käytetään sisäistä demo-CRM:ää.
   - `CRM_API_TOKEN` on integraatiotunnuksen avain.
-- Muuta koodia ei tarvitse muuttaa, jos ERP tarjoaa samat viisi kutsua, joita komponentti käyttää:
+- Muuta koodia ei tarvitse muuttaa, jos ERP tarjoaa samat kuusi kutsua, joita komponentti käyttää:
   - tekijät
   - poissaolot
   - varaukset
   - yksittäinen varaus (`GET /bookings/{id}`)
+  - varauksen peruminen versiotarkistuksella ja idempotenssiavaimella
   - uusi varaus versiotarkistuksella ja idempotenssiavaimella Jos sen muoto on toinen, muutos rajautuu adapterin muunnosfunktioihin (`to_cleaner`, `to_absence`, `to_booking`).
 - Oikeaa järjestelmää ei ole liitetty demoon.
 
@@ -187,7 +194,8 @@ Kaikki testit menevät läpi. Testitiedostot:
   - CRM:n validointivirheen käännös
   - `CRM_BASE_URL`-haara
   - kirjautumisyritysten rajoitus
-- `test_kokeilupolku.py`: kokeilupolun vaiheet 1–5 kuudella eri päivällä.
+- `test_cancel.py`: peruminen vapauttaa paikan (ruudun luku palaa) ja sama aika voidaan varata uudelleen, soft delete (historia säilyy, avoimet tehtävät poistuvat), idempotentti uusi yritys ja jo peruttu varaus, 409 ja uudelleenhaku, token, web-polku CSRF:llä, CRM:n katkos (503) sekä vanhan tietokannan uudet sarakkeet.
+- `test_kokeilupolku.py`: kokeilupolun vaiheet 1–6 kuudella eri päivällä.
 - `test_architecture.py`: komponentti ei tuo CRM:n sisäisiä moduuleja.
 
 Lisäksi kokeilupolku on käyty läpi selaimessa 375 px:n mobiilileveydellä ja 1280 px:n työpöytäleveydellä.
