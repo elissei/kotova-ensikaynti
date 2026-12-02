@@ -69,7 +69,7 @@ def test_trail(offset):
 
             # 5. punainen ruutu: syy ja lähin vihreä
             red = cells(c, Q3)[(4, 840)]
-            assert red["status"] == "red" and red["reason"] and red["nearest"]
+            assert red["status"] == "red" and red["reason"] == "soveltuvat tekijät varattu" and red["nearest"]
             rd = c.get("/api/ruutu", params={**Q3, "pv": 4, "alku": 840}).json()
             assert rd["reason_lines"]
 
