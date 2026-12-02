@@ -74,8 +74,11 @@ MAX_TRAVEL_MIN = 35         # pidempää kotimatkaa ei tarjota vakiopaikaksi
 # ------------------------------------------------------------------ kalenteri
 WEEKDAYS = ["ma", "ti", "ke", "to", "pe"]
 WEEKDAY_NAMES = ["maanantai", "tiistai", "keskiviikko", "torstai", "perjantai"]
-# lohko: (alku min, loppu min)
-BLOCKS = [(8 * 60, 11 * 60), (11 * 60, 14 * 60), (14 * 60, 17 * 60)]
+# Aloitusajat tasatunnein. Käynti mahtuu riville, jos aloitus + kesto ≤ päivän loppu.
+# (CRM hyväksyy minkä tahansa 15 minuutin aloituksen; komponentti tarjoaa demossa vain tasatunnit.)
+DAY_START_MIN = 8 * 60
+DAY_END_MIN = 17 * 60
+START_STEP_MIN = 60
 DURATIONS = [120, 150, 180]
 DEFAULT_DURATION = 180
 # aikajänne kk → viikkoja
@@ -106,3 +109,25 @@ COVERAGE_TIME_WEIGHT = {"early_weight": 3.0, "half_life_weeks": 8.0}
 SUB_SCORE = {"per_km": -1.5, "per_week_covered": 8.0}
 
 SKILL_LABELS = {"ikkunat": "ikkunanpesu"}
+
+
+# ------------------------------------------------------------------ ajat
+
+def start_rows(duration_min: int) -> list[int]:
+    """Kalenterin rivit: tasatuntiset aloitukset, joista käynti ehtii loppuun päivän aikana."""
+    return list(range(DAY_START_MIN, DAY_END_MIN - duration_min + 1, START_STEP_MIN))
+
+
+def fmt_time(minutes: int) -> str:
+    """480 → "8", 630 → "10.30" (suomalainen kellonaika)."""
+    h, m = divmod(minutes, 60)
+    return f"{h}" if m == 0 else f"{h}.{m:02d}"
+
+
+def time_range(start_min: int, duration_min: int) -> str:
+    return f"{fmt_time(start_min)}–{fmt_time(start_min + duration_min)}"
+
+
+def overlaps(a_start: int, a_end: int, b_start: int, b_end: int) -> bool:
+    """Kaksi käyntiä menee päällekkäin, jos aikavälit leikkaavat (loppu = seuraavan alku sallitaan)."""
+    return a_start < b_end and b_start < a_end

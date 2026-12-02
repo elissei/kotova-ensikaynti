@@ -3,13 +3,15 @@
 Data luodaan suhteessa kalenterin ensimmäiseen viikkoon (seuraava maanantai), joten demo
 näyttää aina samalta päivästä riippumatta. Satunnaisuus on kiinteällä siemenellä.
 
-Kalenterit täytetään 60–95 % tuntitoiveesta toistuvilla varauksilla (1, 2 tai 4 krt/kk).
-Kaksi ruutua on rakennettu käsin, jotta arvioijan kokeilupolku toimii joka päivä:
+Kalenterit täytetään 60–95 % tuntitoiveesta toistuvilla varauksilla (1, 2 tai 4 krt/kk),
+jotka alkavat tasatunnein ja kestävät 2–3 h. Varaukset eivät mene tekijällä päällekkäin.
+Kaksi aikaa on rakennettu käsin, jotta arvioijan kokeilupolku toimii joka päivä:
 
 * ke 8–11, A-viikot: Sari ja Laura ovat vapaina koko kevään, mutta kummallakin on kesäloma.
   Aleksi aloittaa myöhemmin ja on vapaana kesällä, joten hän on luonteva tuuraaja.
   Muut ovat varattuja. → 3 kk vihreä, 12 kk keltainen.
 * pe 14–17: kaikki varattu. → punainen.
+Käsin varattu aika estää kaikki sen kanssa päällekkäiset satunnaiset varaukset (esim. ke 9–12).
 """
 from __future__ import annotations
 
@@ -49,9 +51,11 @@ PEOPLE = [
     ("Hanna Toivonen", "tikkurila", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .95, (6, 21, 4), 9),
 ]
 
-DEMO_CELL = (2, 0)                # ke 8–11
+# (viikonpäivä, aloitus min, kesto min)
+DEMO_SLOT = (2, 8 * 60, 180)                 # ke 8–11
 DEMO_FREE = {"Sari Laaksonen", "Laura Salminen", "Aleksi Mattila"}
-BUSY_CELLS = [(2, 0), (4, 2)]     # muut ovat näissä varattuja A-viikoilla (vaiheet 0 ja 2)
+BUSY_SLOTS = [DEMO_SLOT, (4, 14 * 60, 180)]  # muut ovat näissä varattuja A-viikoilla (vaiheet 0 ja 2)
+SEED_DURATIONS = [120, 150, 180, 180]
 
 FIRST = ["Aino", "Eero", "Helmi", "Juho", "Kaisa", "Lauri", "Noora", "Otto", "Pinja", "Ilona", "Sami", "Tuula",
          "Veera", "Ville", "Elina", "Matti", "Anja", "Jussi", "Leena", "Hannu", "Marja", "Ilkka", "Satu", "Kari",
@@ -147,53 +151,62 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> dict:
 
 def _fill_calendar(conn, rng: random.Random, cid: int, name: str, home: str, workdays, day_start: int,
                    day_end: int, hours: float, fill: float, F: date, emp_start: date, created: str) -> int:
-    """Täyttää kalenterin 4 viikon kiertona: occ[(pv, lohko)] = varatut vaiheet 0..3."""
-    slots = [(wd, bl) for wd in workdays for bl, (b0, b1) in enumerate(config.BLOCKS)
-             if day_start <= b0 and day_end >= b1]
-    occ = {s: set() for s in slots}
+    """Täyttää kalenterin 4 viikon kiertona: busy[(pv, vaihe)] = varatut aikavälit (min)."""
+    busy: dict[tuple[int, int], list[tuple[int, int]]] = {(wd, p): [] for wd in workdays for p in range(4)}
     week_h = [0.0] * 4
     demo_free = name in DEMO_FREE
-    reserved = {DEMO_CELL: {0, 2}} if demo_free else {}
+    dwd, ds, dd = DEMO_SLOT
+    # Kokeilupolun kolmelle pidetään ke 8–11 vapaana A-viikoilla: mikään päällekkäinen ei käy.
+    reserved = {(dwd, p): [(ds, ds + dd)] for p in (0, 2)} if demo_free else {}
 
     def cap(p: int) -> float:
-        # vapaana pidettävän ruudun tekijälle jätetään A-viikoille tilaa 3 h:n käynnille
+        # vapaana pidettävän ajan tekijälle jätetään A-viikoille tilaa 3 h:n käynnille
         return hours - (3.0 if demo_free and p in (0, 2) else 0.0)
 
-    plans: list[tuple[tuple[int, int], int, int, int]] = []   # (ruutu, väli, vaihe, kesto)
+    def fits(wd: int, phases: set[int], start: int, dur: int) -> bool:
+        return all(not any(config.overlaps(start, start + dur, a, b)
+                           for a, b in busy[(wd, p)] + reserved.get((wd, p), []))
+                   for p in phases)
 
-    def add(slot, step, phase, dur):
+    plans: list[tuple[int, int, int, int, int]] = []   # (pv, aloitus, väli, vaihe, kesto)
+
+    def add(wd, start, step, phase, dur):
         phases = {p for p in range(4) if p % step == phase}
-        occ[slot] |= phases
         for p in phases:
+            busy[(wd, p)].append((start, start + dur))
             week_h[p] += dur / 60
-        plans.append((slot, step, phase, dur))
+        plans.append((wd, start, step, phase, dur))
 
-    # Demon ruudut varataan ensin: kaikilla on A-viikoilla (vaiheet 0 ja 2) toistuva asiakas
+    # Demon ajat varataan ensin: kaikilla on A-viikoilla (vaiheet 0 ja 2) toistuva asiakas
     # pe 14–17 ja ke 8–11. Poikkeuksena ke 8–11 ne kolme, joiden varassa kokeilupolku on.
-    for slot in BUSY_CELLS:
-        if slot in occ and slot not in reserved:
-            add(slot, 2, 0, 180)
+    for wd, start, dur in BUSY_SLOTS:
+        if wd in workdays and day_start <= start and start + dur <= day_end and fits(wd, {0, 2}, start, dur):
+            add(wd, start, 2, 0, dur)
 
     goal = fill * hours
-    for _ in range(400):
-        if sum(week_h) / 4 >= goal or not slots:
+    for _ in range(600):
+        if sum(week_h) / 4 >= goal or not workdays:
             break
-        slot = rng.choice(slots)
+        wd = rng.choice(workdays)
+        dur = rng.choice(SEED_DURATIONS)
+        starts = list(range(day_start, day_end - dur + 1, 60))
+        if not starts:
+            continue
+        start = rng.choice(starts)
         step = rng.choices([1, 2, 4], weights=[25, 50, 25])[0]
-        dur = rng.choice([120, 150, 180, 180])
         options = list(range(step))
         rng.shuffle(options)
         for phase in options:
             phases = {p for p in range(4) if p % step == phase}
-            if phases & occ[slot] or phases & reserved.get(slot, set()):
+            if not fits(wd, phases, start, dur):
                 continue
             if any(week_h[p] + dur / 60 > cap(p) + 1e-9 for p in phases):
                 continue
-            add(slot, step, phase, dur)
+            add(wd, start, step, phase, dur)
             break
 
     n = 0
-    for (wd, bl), step, phase, dur in plans:
+    for wd, start, step, phase, dur in plans:
         first = F + timedelta(days=wd + 7 * phase)
         # alkanut menneisyydessä; uudella tekijällä vasta työsuhteen alusta
         back = rng.randint(3, 60)
@@ -202,9 +215,9 @@ def _fill_calendar(conn, rng: random.Random, cid: int, name: str, home: str, wor
             first += timedelta(weeks=step)
         cust = _customer(conn, rng, home, created)
         conn.execute(
-            "INSERT INTO bookings (customer_id, cleaner_id, weekday, block, duration_min, step_weeks, first_date,"
+            "INSERT INTO bookings (customer_id, cleaner_id, weekday, start_min, duration_min, step_weeks, first_date,"
             " end_date, created_at, source) VALUES (?,?,?,?,?,?,?,NULL,?,'seed')",
-            (cust, cid, wd, bl, dur, step, first.isoformat(), created))
+            (cust, cid, wd, start, dur, step, first.isoformat(), created))
         n += 1
     return n
 

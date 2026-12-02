@@ -52,7 +52,7 @@ class Booking:
     id: int
     cleaner_id: int
     weekday: int
-    block: int
+    start_min: int                   # aloitus minuutteina keskiyöstä
     duration_min: int
     step_weeks: int                  # 1, 2 tai 4
     first_date: date

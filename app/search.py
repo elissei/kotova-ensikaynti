@@ -28,7 +28,7 @@ REASON_TEXT = {
     "ei_aloittanut": "työsuhde ei vielä alkanut",
     "sopimus": "määräaikainen sopimus päättynyt",
     "poissa": "poissa",
-    "varattu": "lohko varattu",
+    "varattu": "aika varattu",
     "tunnit": "tuntitoive täynnä",
 }
 ABSENCE_TEXT = {"vuosiloma": "kesäloma", "talviloma": "talviloma", "vapaa": "vapaapäivä"}
@@ -79,9 +79,14 @@ def visit_dates(q: Query, weekday: int) -> list[date]:
 
 @dataclass
 class Load:
-    """Tekijöiden varatut lohkot ja tunnit viikoittain tarkasteltavalla jaksolla."""
-    busy: dict[int, set[tuple[date, int]]] = field(default_factory=lambda: defaultdict(set))
+    """Tekijöiden varatut aikavälit (min) päivittäin ja tunnit viikoittain tarkasteltavalla jaksolla."""
+    busy: dict[int, dict[date, list[tuple[int, int]]]] = field(
+        default_factory=lambda: defaultdict(lambda: defaultdict(list)))
     hours: dict[int, dict[date, float]] = field(default_factory=lambda: defaultdict(lambda: defaultdict(float)))
+
+    def is_busy(self, cleaner_id: int, d: date, start: int, duration_min: int) -> bool:
+        return any(config.overlaps(start, start + duration_min, s, e)
+                   for s, e in self.busy.get(cleaner_id, {}).get(d, ()))
 
 
 def build_load(bookings: list[Booking], first_monday: date, weeks: int) -> Load:
@@ -91,7 +96,7 @@ def build_load(bookings: list[Booking], first_monday: date, weeks: int) -> Load:
             d = first_monday + timedelta(weeks=i, days=b.weekday)
             if b.occurs_on(d):
                 who = b.assignee_on(d)
-                load.busy[who].add((d, b.block))
+                load.busy[who][d].append((b.start_min, b.start_min + b.duration_min))
                 load.hours[who][first_monday + timedelta(weeks=i)] += b.duration_min / 60
     return load
 
@@ -105,7 +110,7 @@ def absences_by_cleaner(absences: list[Absence]) -> dict[int, list[Absence]]:
 
 # ------------------------------------------------------------------ kovat ehdot
 
-def static_check(c: Cleaner, q: Query, weekday: int, block: int) -> tuple[str | None, float, int]:
+def static_check(c: Cleaner, q: Query, weekday: int, start: int) -> tuple[str | None, float, int]:
     """Ehdot, jotka eivät riipu viikosta. Palauttaa (syy tai None, km, matka-minuutit)."""
     km = km_between(c.home_area, q.area)
     minutes = travel_minutes(c.home_area, q.area, c.travel_mode)
@@ -117,13 +122,12 @@ def static_check(c: Cleaner, q: Query, weekday: int, block: int) -> tuple[str | 
         return "allergia", km, minutes
     if weekday not in c.workdays:
         return "paiva", km, minutes
-    b_start, _ = config.BLOCKS[block]
-    if c.day_start > b_start or c.day_end < b_start + q.duration_min:
+    if c.day_start > start or c.day_end < start + q.duration_min:
         return "aika", km, minutes
     return None, km, minutes
 
 
-def week_check(c: Cleaner, d: date, block: int, duration_min: int, load: Load,
+def week_check(c: Cleaner, d: date, start: int, duration_min: int, load: Load,
                absences: list[Absence]) -> tuple[str | None, str]:
     """Yhden käyntiviikon ehdot. Palauttaa (syykoodi tai None, tarkenne)."""
     if d < c.start:
@@ -133,7 +137,7 @@ def week_check(c: Cleaner, d: date, block: int, duration_min: int, load: Load,
     for a in absences:
         if a.covers(d):
             return "poissa", ABSENCE_TEXT.get(a.kind, a.kind)
-    if (d, block) in load.busy.get(c.id, ()):
+    if load.is_busy(c.id, d, start, duration_min):
         return "varattu", "toinen asiakas samaan aikaan"
     monday = d - timedelta(days=d.weekday())
     booked = load.hours.get(c.id, {}).get(monday, 0.0)
@@ -218,15 +222,15 @@ def weighted_coverage(weeks: list[WeekStatus], first_monday: date) -> float:
     return sum(visit_weight(w.date, first_monday) for w in weeks if w.ok) / total if total else 0.0
 
 
-def evaluate_candidate(c: Cleaner, q: Query, weekday: int, block: int, load: Load,
+def evaluate_candidate(c: Cleaner, q: Query, weekday: int, start: int, load: Load,
                        absences: dict[int, list[Absence]]) -> CandidateEval:
-    reason, km, minutes = static_check(c, q, weekday, block)
+    reason, km, minutes = static_check(c, q, weekday, start)
     ev = CandidateEval(cleaner=c, static_reason=reason, km=km, travel_min=minutes)
     if reason is not None:
         return ev
     own = absences.get(c.id, [])
     for d in visit_dates(q, weekday):
-        r, detail = week_check(c, d, block, q.duration_min, load, own)
+        r, detail = week_check(c, d, start, q.duration_min, load, own)
         ev.weeks.append(WeekStatus(d, r is None, r, detail))
 
     s = config.SCORE
@@ -260,7 +264,7 @@ def evaluate_candidate(c: Cleaner, q: Query, weekday: int, block: int, load: Loa
 @dataclass
 class CellResult:
     weekday: int
-    block: int
+    start: int                       # aloitus minuutteina keskiyöstä
     status: str                      # "green" | "yellow" | "red"
     count: int
     candidates: list[CandidateEval]  # vihreät ja keltaiset, paras ensin
@@ -307,21 +311,21 @@ def _red_reason(evals: list[CandidateEval], q: Query) -> tuple[str, list[str]]:
     return short, lines
 
 
-def evaluate_cell(cleaners: list[Cleaner], q: Query, weekday: int, block: int, load: Load,
+def evaluate_cell(cleaners: list[Cleaner], q: Query, weekday: int, start: int, load: Load,
                   absences: dict[int, list[Absence]]) -> CellResult:
-    evals = [evaluate_candidate(c, q, weekday, block, load, absences) for c in cleaners]
+    evals = [evaluate_candidate(c, q, weekday, start, load, absences) for c in cleaners]
     full = [e for e in evals if e.full]
     partial = [e for e in evals if e.partial]
     total = len(visit_dates(q, weekday))
     if full:
         cands = sorted(full, key=lambda e: -e.score) + sorted(partial, key=lambda e: -e.score)
-        return CellResult(weekday, block, "green", len(full), cands, total, total)
+        return CellResult(weekday, start, "green", len(full), cands, total, total)
     if partial:
         cands = sorted(partial, key=lambda e: (-e.score))
-        return CellResult(weekday, block, "yellow", len(partial), cands,
+        return CellResult(weekday, start, "yellow", len(partial), cands,
                           max(e.covered for e in partial), total)
     short, lines = _red_reason(evals, q)
-    return CellResult(weekday, block, "red", 0, [], max((e.covered for e in evals), default=0), total,
+    return CellResult(weekday, start, "red", 0, [], max((e.covered for e in evals), default=0), total,
                       reason=short, reason_lines=lines)
 
 
@@ -329,15 +333,22 @@ def evaluate_grid(cleaners: list[Cleaner], absences: list[Absence], bookings: li
                   q: Query) -> list[CellResult]:
     load = build_load(bookings, q.first_monday, config.HORIZONS[q.horizon_months])
     by_c = absences_by_cleaner(absences)
-    cells = [evaluate_cell(cleaners, q, wd, bl, load, by_c)
-             for bl in range(len(config.BLOCKS)) for wd in range(len(config.WEEKDAYS))]
+    rows = config.start_rows(q.duration_min)
+    cells = [evaluate_cell(cleaners, q, wd, st, load, by_c)
+             for st in rows for wd in range(len(config.WEEKDAYS))]
+    set_nearest(cells, rows)
+    return cells
+
+
+def set_nearest(cells: list[CellResult], rows: list[int]) -> None:
+    """Punaiselle ruudulle lähin vihreä. Etäisyys riveinä: päivän vaihto painaa kaksi riviä."""
+    row = {s: i for i, s in enumerate(rows)}
     greens = [c for c in cells if c.status == "green"]
     for c in cells:
         if c.status == "red" and greens:
-            n = min(greens, key=lambda g: (2 * abs(g.weekday - c.weekday) + abs(g.block - c.block),
-                                           g.weekday, g.block))
-            c.nearest = (n.weekday, n.block)
-    return cells
+            n = min(greens, key=lambda g: (2 * abs(g.weekday - c.weekday) + abs(row[g.start] - row[c.start]),
+                                           g.weekday, g.start))
+            c.nearest = (n.weekday, n.start)
 
 
 # ------------------------------------------------------------------ tuuraajat
@@ -348,7 +359,7 @@ class SubstitutePlan:
     uncovered: list[date]
 
 
-def suggest_substitutes(target: CandidateEval, cleaners: list[Cleaner], q: Query, weekday: int, block: int,
+def suggest_substitutes(target: CandidateEval, cleaners: list[Cleaner], q: Query, weekday: int, start: int,
                         load: Load, absences: dict[int, list[Absence]]) -> SubstitutePlan:
     """Ehdottaa tuuraajat viikoille, joilla vakiotekijä on poissa tai varattu.
 
@@ -361,11 +372,11 @@ def suggest_substitutes(target: CandidateEval, cleaners: list[Cleaner], q: Query
     for c in cleaners:
         if c.id == target.cleaner.id:
             continue
-        reason, km, _ = static_check(c, q, weekday, block)
+        reason, km, _ = static_check(c, q, weekday, start)
         if reason is not None:
             continue
         own = absences.get(c.id, [])
-        ok = {d for d in missing if week_check(c, d, block, q.duration_min, load, own)[0] is None}
+        ok = {d for d in missing if week_check(c, d, start, q.duration_min, load, own)[0] is None}
         if ok:
             pool.append((c, km, ok))
     remaining = set(missing)

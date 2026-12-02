@@ -29,13 +29,9 @@ templates.env.filters["fidate"] = lambda s: search.fi_date(date.fromisoformat(s)
 RHYTHM_TEXT = {4: "joka viikko", 2: "joka 2. viikko", 1: "joka 4. viikko"}
 
 
-def block_label(b: int) -> str:
-    s, e = config.BLOCKS[b]
-    return f"{s // 60}–{e // 60}"
-
-
-def cell_label(weekday: int, block: int) -> str:
-    return f"{config.WEEKDAYS[weekday]} {block_label(block)}"
+def cell_label(weekday: int, start: int, duration_min: int) -> str:
+    """Esim. "ke 8–11" tai "ke 8–10.30"."""
+    return f"{config.WEEKDAYS[weekday]} {config.time_range(start, duration_min)}"
 
 
 def iso_week(d: date) -> int:
@@ -152,7 +148,7 @@ async def booking_page(request: Request, booking_id: int):
     except CrmError as e:
         return HTMLResponse(f"<p>{e.detail}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
     first = date.fromisoformat(b["first_date"])
-    slot = f"{config.WEEKDAY_NAMES[b['weekday']]} {block_label(b['block'])}"
+    slot = f"{config.WEEKDAY_NAMES[b['weekday']]} {config.time_range(b['start_min'], b['duration_min'])}"
     rhythm = step_text(b["step_weeks"])
     first_text = f"{search.fi_date(first)} (vk {iso_week(first)})"
     return render(request, "booking.html", b=b, raw=json.dumps(b, ensure_ascii=False, indent=2),
@@ -186,7 +182,7 @@ async def bookings_page(request: Request):
     except CrmError as e:
         return HTMLResponse(f"<p>{e.detail}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
     items = [{"id": b["id"], "customer": b["customer_name"], "cleaner": b["cleaner_name"],
-              "slot": f"{config.WEEKDAYS[b['weekday']]} {block_label(b['block'])}",
+              "slot": cell_label(b["weekday"], b["start_min"], b["duration_min"]),
               "rhythm": step_text(b["step_weeks"]), "first": search.fi_short(date.fromisoformat(b["first_date"])),
               "cancelled": b["status"] == "peruttu", "cancelled_at": fi_timestamp(b.get("cancelled_at"))}
              for b in sorted(rows, key=lambda b: b["id"], reverse=True)]
@@ -250,12 +246,13 @@ CELL_REASON = {"kaikki varattu": "varattu", "määräaikaiset päättyvät": "so
                "poissaoloja": "poissa"}
 
 
-def cell_json(c: search.CellResult) -> dict:
-    return {"weekday": c.weekday, "block": c.block, "label": cell_label(c.weekday, c.block), "status": c.status,
+def cell_json(c: search.CellResult, duration_min: int) -> dict:
+    return {"weekday": c.weekday, "start": c.start, "label": cell_label(c.weekday, c.start, duration_min),
+            "status": c.status,
             "count": c.count, "covered": c.best_covered, "total": c.total, "reason": c.reason,
             "short": CELL_REASON.get(c.reason, c.reason),
-            "nearest": ({"weekday": c.nearest[0], "block": c.nearest[1],
-                         "label": cell_label(*c.nearest)} if c.nearest else None)}
+            "nearest": ({"weekday": c.nearest[0], "start": c.nearest[1],
+                         "label": cell_label(*c.nearest, duration_min)} if c.nearest else None)}
 
 
 def crm_error(e: CrmError) -> JSONResponse:
@@ -279,8 +276,9 @@ async def api_grid(request: Request):
         return crm_error(e)
     cells = search.evaluate_grid(snap.cleaners, snap.absences, snap.bookings, q)
     return {"title": describe(q), "phases": phase_options(q), "phase": q.phase,
-            "blocks": [block_label(b) for b in range(len(config.BLOCKS))], "days": config.WEEKDAYS,
-            "cells": [cell_json(c) for c in cells]}
+            "rows": [{"start": st, "label": f"{config.fmt_time(st)}.00" if st % 60 == 0 else config.fmt_time(st)}
+                     for st in config.start_rows(q.duration_min)],
+            "days": config.WEEKDAYS, "cells": [cell_json(c, q.duration_min) for c in cells]}
 
 
 def _reason_text(w: search.WeekStatus) -> str:
@@ -320,41 +318,49 @@ def candidate_json(ev: search.CandidateEval, plan: search.SubstitutePlan | None)
     }
 
 
-def evaluate_one(snap: Snapshot, q: Query, weekday: int, block: int):
-    """Ruudun täysi arvio: tekijät, viikkokohtainen kattavuus ja tuuraajaehdotukset."""
-    cells = search.evaluate_grid(snap.cleaners, snap.absences, snap.bookings, q)
-    cell = next(c for c in cells if c.weekday == weekday and c.block == block)
+def evaluate_one(snap: Snapshot, q: Query, weekday: int, start: int):
+    """Ruudun täysi arvio: tekijät, viikkokohtainen kattavuus ja tuuraajaehdotukset.
+    Koko kalenteri lasketaan vain punaiselle ruudulle (lähin vihreä)."""
     ld = search.build_load(snap.bookings, q.first_monday, config.HORIZONS[q.horizon_months])
     by_c = search.absences_by_cleaner(snap.absences)
-    plans = {ev.cleaner.id: (search.suggest_substitutes(ev, snap.cleaners, q, weekday, block, ld, by_c)
+    cell = search.evaluate_cell(snap.cleaners, q, weekday, start, ld, by_c)
+    if cell.status == "red":
+        grid = search.evaluate_grid(snap.cleaners, snap.absences, snap.bookings, q)
+        cell.nearest = next(c.nearest for c in grid if c.weekday == weekday and c.start == start)
+    plans = {ev.cleaner.id: (search.suggest_substitutes(ev, snap.cleaners, q, weekday, start, ld, by_c)
                              if not ev.full else None) for ev in cell.candidates}
     return cell, plans, ld, by_c
 
 
-def _cell_params(request: Request) -> tuple[int, int]:
+def valid_cell(q: Query, wd: int, start: int) -> bool:
+    """Ruutu on olemassa: arkipäivä ja aloitus, joka on valitun keston rivien joukossa."""
+    return 0 <= wd < len(config.WEEKDAYS) and start in config.start_rows(q.duration_min)
+
+
+def _cell_params(request: Request, q: Query) -> tuple[int, int]:
     try:
-        wd, bl = int(request.query_params.get("pv", "")), int(request.query_params.get("lohko", ""))
+        wd, st = int(request.query_params.get("pv", "")), int(request.query_params.get("alku", ""))
     except ValueError:
-        raise HTTPException(422, "pv ja lohko puuttuvat")
-    if not (0 <= wd < len(config.WEEKDAYS) and 0 <= bl < len(config.BLOCKS)):
-        raise HTTPException(422, "Tuntematon ruutu")
-    return wd, bl
+        raise HTTPException(422, "pv ja alku puuttuvat")
+    if not valid_cell(q, wd, st):
+        raise HTTPException(422, "Tuntematon ruutu (aloitus ei sovi valitulle kestolle)")
+    return wd, st
 
 
 @router.get("/api/ruutu")
 async def api_cell(request: Request):
     require_api_user(request)
     q = parse_query(dict(request.query_params))
-    wd, bl = _cell_params(request)
+    wd, st = _cell_params(request, q)
     try:
         snap = await load(request, q)
     except CrmError as e:
         return crm_error(e)
-    cell, plans, _, _ = evaluate_one(snap, q, wd, bl)
+    cell, plans, _, _ = evaluate_one(snap, q, wd, st)
     dates = search.visit_dates(q, wd)
     return {
-        "cell": cell_json(cell),
-        "title": f"{config.WEEKDAY_NAMES[wd]} {block_label(bl)}",
+        "cell": cell_json(cell, q.duration_min),
+        "title": f"{config.WEEKDAY_NAMES[wd]} {config.time_range(st, q.duration_min)}",
         "subtitle": f"{RHYTHM_TEXT[q.rhythm]} · ensimmäinen käynti {search.fi_short(dates[0])} (vk {iso_week(dates[0])})"
                     f" · {len(dates)} käyntiä {q.horizon_months} kk:ssa",
         "first_date": dates[0].isoformat(),
@@ -382,7 +388,7 @@ async def api_book(request: Request):
         if not isinstance(body, dict):
             raise TypeError
         q = parse_query(body.get("query") or {})
-        wd, bl, cid = int(body["weekday"]), int(body["block"]), int(body["cleaner_id"])
+        wd, st, cid = int(body["weekday"]), int(body["start"]), int(body["cleaner_id"])
         versions = {int(k): int(v) for k, v in (body.get("versions") or {}).items()}
         subs_in = [(date.fromisoformat(s["date"]), int(s["cleaner_id"])) for s in body.get("substitutions") or []]
         customer, card = body.get("customer") or {}, body.get("site_card") or {}
@@ -393,8 +399,8 @@ async def api_book(request: Request):
         acks = {k: bool(body.get(k)) for k in ("acknowledge_start", "acknowledge_contract", "acknowledge_uncovered")}
     except (ValueError, KeyError, TypeError, AttributeError):
         return _bad("Virheellinen pyyntö. Lataa sivu uudelleen.", 400)
-    if not (0 <= wd < len(config.WEEKDAYS) and 0 <= bl < len(config.BLOCKS)):
-        return _bad("Tuntematon ruutu", 400)
+    if not valid_cell(q, wd, st):
+        return _bad("Tuntematon ruutu (aloitus ei sovi valitulle kestolle)", 400)
     if key is not None and not 8 <= len(key) <= 64:
         return _bad("Virheellinen lomaketunniste. Lataa sivu uudelleen.", 400)
     if not fields["name"]:
@@ -418,7 +424,7 @@ async def api_book(request: Request):
     # CRM:n versiotarkistus hylkää varauksen (409) tai, jos kyse on saman lomakkeen
     # uudelleenyrityksestä, palauttaa jo tehdyn varauksen (idempotenssiavain).
     if all(versions.get(c) == current[c] for c in involved):
-        cell, plans, ld, by_c = evaluate_one(snap, q, wd, bl)
+        cell, plans, ld, by_c = evaluate_one(snap, q, wd, st)
         ev = next((e for e in cell.candidates if e.cleaner.id == cid), None)
         if ev is None:
             return _bad("Tekijä ei sovi tähän ruutuun")
@@ -432,8 +438,8 @@ async def api_book(request: Request):
             w = missing[d]
             if w.reason == "sopimus":
                 return _bad(f"Käynti {search.fi_short(d)} on sopimuksen päättymisen jälkeen: jatko sovitaan erikseen")
-            static, _, _ = search.static_check(cleaners[sc], q, wd, bl)
-            if static is not None or search.week_check(cleaners[sc], d, bl, q.duration_min, ld,
+            static, _, _ = search.static_check(cleaners[sc], q, wd, st)
+            if static is not None or search.week_check(cleaners[sc], d, st, q.duration_min, ld,
                                                        by_c.get(sc, []))[0] is not None:
                 return _bad(f"{cleaners[sc].name} ei pääse käynnille {search.fi_short(d)}")
         codes = {w.reason for w in missing.values()}
@@ -454,7 +460,7 @@ async def api_book(request: Request):
         "customer": {"name": fields["name"], "area": q.area, "address": fields["address"], "phone": fields["phone"],
                      "pets": q.pets, "windows": q.windows},
         "site_card": {"goals": fields["goals"], "specifics": fields["specifics"], "dont": fields["dont"]},
-        "cleaner_id": cid, "weekday": wd, "block": bl, "duration_min": q.duration_min,
+        "cleaner_id": cid, "weekday": wd, "start_min": st, "duration_min": q.duration_min,
         "step_weeks": config.RHYTHMS[q.rhythm], "first_date": dates[0].isoformat(),
         "horizon_end": dates[-1].isoformat(),
         "substitutions": [{"date": d.isoformat(), "cleaner_id": c} for d, c in subs_in],
@@ -467,7 +473,7 @@ async def api_book(request: Request):
         res = await crm(request).create_booking(payload)
     except CrmConflict as e:
         names = ", ".join(sorted({c["name"] for c in e.conflicts if c.get("name")}))
-        what = ("Tekijällä on jo käynti samassa lohkossa" if e.kind == "overlap"
+        what = ("Tekijällä on jo käynti samaan aikaan" if e.kind == "overlap"
                 else "Kalenteri on muuttunut sen jälkeen, kun haku tehtiin")
         return JSONResponse({"error": f"{what} ({names}). Tilanne haettiin uudelleen: tarkista valinta.",
                              "conflict": True, "changed": names}, status_code=409)
@@ -475,7 +481,7 @@ async def api_book(request: Request):
         return crm_error(e)
     who = next(c.name for c in snap.cleaners if c.id == cid)
     n_open = res.get("open_tasks", 0)
-    msg = (f"Varattu: {cell_label(wd, bl)}, {RHYTHM_TEXT[q.rhythm]} alkaen {search.fi_short(dates[0])}, "
+    msg = (f"Varattu: {cell_label(wd, st, q.duration_min)}, {RHYTHM_TEXT[q.rhythm]} alkaen {search.fi_short(dates[0])}, "
            f"vakiotekijä {who}" + (f", tuuraajia {len(subs_in)} käynnille" if subs_in else "")
            + (f", {n_open} käyntiä avoimina tehtävinä" if n_open else "") + ".")
     if res.get("replayed"):
@@ -515,7 +521,7 @@ async def api_cancel(request: Request, booking_id: int):
         return JSONResponse({"error": msg, "conflict": True}, status_code=409)
     except CrmError as e:
         return crm_error(e)
-    what = f"{cell_label(res['weekday'], res['block'])}, {step_text(res['step_weeks'])}"
+    what = f"{cell_label(res['weekday'], res['start_min'], res['duration_min'])}, {step_text(res['step_weeks'])}"
     if res.get("already_cancelled"):
         msg = f"Varaus #{booking_id} oli jo peruttu, joten mitään ei muutettu."
     elif res.get("replayed"):

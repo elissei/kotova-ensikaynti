@@ -2,6 +2,7 @@
 import re
 from pathlib import Path
 
+from app import config
 from tests.conftest import AUTH, login, page_csrf
 
 Q = {"alue": "ita-helsinki", "rytmi": "2", "vaihe": "0", "kesto": "180", "janne": "3"}
@@ -25,19 +26,25 @@ def test_login_and_grid(client):
     r = login(client)
     assert "Asiakkaan alue" in r.text
     g = client.get("/api/kalenteri", params=Q).json()
-    assert len(g["cells"]) == 15 and {c["status"] for c in g["cells"]} <= {"green", "yellow", "red"}
+    # 3 h:n käynti: aloitukset 8.00–14.00 (7 riviä) × 5 päivää; 2 h:n käynnillä 8 riviä.
+    assert [r["label"] for r in g["rows"]] == ["8.00", "9.00", "10.00", "11.00", "12.00", "13.00", "14.00"]
+    assert len(g["cells"]) == 35 and {c["status"] for c in g["cells"]} <= {"green", "yellow", "red"}
+    assert len(client.get("/api/kalenteri", params={**Q, "kesto": "120"}).json()["cells"]) == 40
+    # Aloitus, joka ei kuulu valitun keston riveihin, hylätään (15.00 + 3 h ylittää päivän).
+    assert client.get("/api/ruutu", params={**Q, "pv": 2, "alku": 900}).status_code == 422
+    assert client.get("/api/ruutu", params={**Q, "kesto": "120", "pv": 2, "alku": 900}).status_code == 200
     assert [p["label"][:8] for p in g["phases"]] == ["A-viikot", "B-viikot"]
     assert "Itä-Helsinki" in g["title"]
 
 
 def test_booking_requires_csrf(client):
     login(client)
-    r = client.post("/api/varaa", json={"weekday": 2, "block": 0, "cleaner_id": 1})
+    r = client.post("/api/varaa", json={"weekday": 2, "start": 480, "cleaner_id": 1})
     assert r.status_code == 400
 
 
-def _cell(client, wd, bl, **q):
-    return client.get("/api/ruutu", params={**Q, **q, "pv": wd, "lohko": bl}).json()
+def _cell(client, wd, st, **q):
+    return client.get("/api/ruutu", params={**Q, **q, "pv": wd, "alku": st}).json()
 
 
 def _book(client, tok, cell, cand, subs=True, **extra):
@@ -45,7 +52,7 @@ def _book(client, tok, cell, cand, subs=True, **extra):
     chosen = cand["substitutes"] if subs else []
     for s in chosen:
         versions[str(s["cleaner_id"])] = s["version"]
-    body = {"query": extra.pop("query", Q), "weekday": cell["cell"]["weekday"], "block": cell["cell"]["block"],
+    body = {"query": extra.pop("query", Q), "weekday": cell["cell"]["weekday"], "start": cell["cell"]["start"],
             "cleaner_id": cand["id"], "versions": versions,
             "substitutions": [{"date": s["date"], "cleaner_id": s["cleaner_id"]} for s in chosen],
             "customer": {"name": "Aino Testinen", "address": "Mallitie 1", "phone": "040 000 0000"},
@@ -56,7 +63,7 @@ def _book(client, tok, cell, cand, subs=True, **extra):
 def test_booking_flow_updates_grid_and_crm(client):
     login(client)
     tok = page_csrf(client)
-    cell = _cell(client, 2, 0)
+    cell = _cell(client, 2, 480)
     assert cell["cell"]["status"] == "green"
     before = cell["cell"]["count"]
     best = cell["candidates"][0]
@@ -65,7 +72,7 @@ def test_booking_flow_updates_grid_and_crm(client):
     j = r.json()
     assert j["ok"] and best["name"] in j["message"]
     after = next(c for c in client.get("/api/kalenteri", params=Q).json()["cells"]
-                 if c["weekday"] == 2 and c["block"] == 0)
+                 if c["weekday"] == 2 and c["start"] == 480)
     assert after["count"] == before - 1
     crm = client.get(f"/crm/api/bookings/{j['booking_id']}", headers=AUTH).json()
     assert crm["cleaner_name"] == best["name"] and crm["site_card"]["goals"] == "kylpyhuone"
@@ -76,7 +83,7 @@ def test_booking_flow_updates_grid_and_crm(client):
 def test_stale_versions_give_conflict(client):
     login(client)
     tok = page_csrf(client)
-    cell = _cell(client, 2, 0)
+    cell = _cell(client, 2, 480)
     best = cell["candidates"][0]
     assert _book(client, tok, cell, best).status_code == 200
     r = _book(client, tok, cell, best)        # samat, nyt vanhentuneet versiot
@@ -86,9 +93,9 @@ def test_stale_versions_give_conflict(client):
 def test_ineligible_cleaner_is_rejected(client):
     login(client)
     tok = page_csrf(client)
-    red = _cell(client, 4, 2)
+    red = _cell(client, 4, 840)
     assert red["cell"]["status"] == "red" and red["candidates"] == []
-    green = _cell(client, 2, 0)
+    green = _cell(client, 2, 480)
     r = _book(client, tok, red, green["candidates"][0])
     assert r.status_code == 422
 
@@ -99,8 +106,8 @@ def test_contract_end_needs_acknowledgement(client):
     for janne in ("3", "6"):
         q = {**Q, "janne": janne}
         for wd in range(5):
-            for bl in range(3):
-                cell = _cell(client, wd, bl, janne=janne)
+            for st in config.start_rows(180):
+                cell = _cell(client, wd, st, janne=janne)
                 cand = next((c for c in cell["candidates"] if c["contract_gap_reason"] == "sopimus"), None)
                 if cand:
                     assert "päättyy" in cand["contract_warning"]
@@ -125,17 +132,17 @@ def test_password_has_no_literal_default():
 def test_change_made_through_crm_api_is_seen_on_next_fetch(client):
     """Komponentilla ei ole omaa kopiota: toisen järjestelmän tekemä muutos näkyy seuraavassa haussa."""
     login(client)
-    cell = _cell(client, 2, 0)
+    cell = _cell(client, 2, 480)
     before = cell["cell"]["count"]
     best = cell["candidates"][0]
-    # Joku muu (esim. toimisto ERP:ssä) varaa saman tekijän samaan lohkoon suoraan CRM-rajapinnan kautta.
+    # Joku muu (esim. toimisto ERP:ssä) varaa saman tekijän samaan aikaan suoraan CRM-rajapinnan kautta.
     r = client.post("/crm/api/bookings", headers=AUTH, json={
         "customer": {"name": "Toimiston asiakas", "area": "ita-helsinki"}, "cleaner_id": best["id"],
-        "weekday": 2, "block": 0, "duration_min": 180, "step_weeks": 2, "first_date": cell["first_date"],
+        "weekday": 2, "start_min": 480, "duration_min": 180, "step_weeks": 2, "first_date": cell["first_date"],
         "expected_versions": {str(best["id"]): best["version"]}})
     assert r.status_code == 201
-    after = _cell(client, 2, 0)
+    after = _cell(client, 2, 480)
     assert after["cell"]["count"] == before - 1
     assert best["id"] not in [c["id"] for c in after["candidates"]]
     grid = client.get("/api/kalenteri", params=Q).json()
-    assert next(c for c in grid["cells"] if c["weekday"] == 2 and c["block"] == 0)["count"] == before - 1
+    assert next(c for c in grid["cells"] if c["weekday"] == 2 and c["start"] == 480)["count"] == before - 1

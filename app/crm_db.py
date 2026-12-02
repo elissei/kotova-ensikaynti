@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS customers (
     card_dont TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, source TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS bookings (
     id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
-    cleaner_id INTEGER NOT NULL REFERENCES cleaners(id), weekday INTEGER NOT NULL, block INTEGER NOT NULL,
+    cleaner_id INTEGER NOT NULL REFERENCES cleaners(id), weekday INTEGER NOT NULL,
+    start_min INTEGER NOT NULL,                  -- aloitus minuutteina keskiyöstä (esim. 480 = 8.00)
     duration_min INTEGER NOT NULL, step_weeks INTEGER NOT NULL, first_date TEXT NOT NULL, end_date TEXT,
     created_at TEXT NOT NULL, source TEXT NOT NULL,
     idempotency_key TEXT UNIQUE,                 -- sama avain → sama varaus (uudelleenyritys)
@@ -64,22 +65,17 @@ CREATE TRIGGER IF NOT EXISTS tr_employment AFTER UPDATE OF employment, start_dat
 CREATE INDEX IF NOT EXISTS ix_subs_booking ON substitutions(booking_id);
 """
 
-# Perumisen sarakkeet lisätään myös aiemmin luotuun kantaan (ALTER TABLE ei osaa UNIQUE-saraketta,
-# joten avaimen ainutkertaisuus on indeksinä).
-BOOKING_COLUMNS = {
-    "status": "TEXT NOT NULL DEFAULT 'voimassa'",
-    "cancelled_at": "TEXT",
-    "cancel_reason": "TEXT",
-    "cancel_key": "TEXT",
-    "version": "INTEGER NOT NULL DEFAULT 1",
-}
+# Tietomallin versio (PRAGMA user_version). Jos kanta on luotu vanhemmalla versiolla, se luodaan
+# alusta ja demodata uudelleen (vain demo: ei migraatioita, Render luo datan joka käynnistyksellä).
+SCHEMA_VERSION = 3
+TABLES = ("substitutions", "booking_gaps", "bookings", "customers", "absences", "cleaners", "meta")
 
 SCHEMA_AFTER = """
 CREATE UNIQUE INDEX IF NOT EXISTS ix_bookings_cancel_key ON bookings(cancel_key);
-CREATE INDEX IF NOT EXISTS ix_bookings_slot ON bookings(weekday, block, status);
+CREATE INDEX IF NOT EXISTS ix_bookings_day ON bookings(weekday, status);
 -- Varauksen versio kasvaa, kun varaus, sen tuuraukset tai puuttuvat käynnit muuttuvat
 -- (rajapinta, ERP:n oma käyttöliittymä, tuonti). Perumisen versiotarkistus nojaa tähän.
-CREATE TRIGGER IF NOT EXISTS tr_booking_upd AFTER UPDATE OF cleaner_id, weekday, block, duration_min,
+CREATE TRIGGER IF NOT EXISTS tr_booking_upd AFTER UPDATE OF cleaner_id, weekday, start_min, duration_min,
     step_weeks, first_date, end_date, status ON bookings
     BEGIN UPDATE bookings SET version = version + 1 WHERE id = NEW.id; END;
 CREATE TRIGGER IF NOT EXISTS tr_sub_ins AFTER INSERT ON substitutions
@@ -104,17 +100,14 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
 
 
 def init(conn: sqlite3.Connection) -> None:
-    cols = {r["name"] for r in conn.execute("PRAGMA table_info(bookings)")}
-    if cols and "idempotency_key" not in cols:
-        # vanhan demoversion tietokanta: luodaan alusta (vain demo, ei migraatioita)
-        for t in ("substitutions", "booking_gaps", "bookings", "customers", "absences", "cleaners", "meta"):
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bookings'").fetchone()
+    if exists and version != SCHEMA_VERSION:
+        for t in TABLES:   # taulun triggerit ja indeksit poistuvat taulun mukana
             conn.execute(f"DROP TABLE IF EXISTS {t}")
     conn.executescript(SCHEMA)
-    have = {r["name"] for r in conn.execute("PRAGMA table_info(bookings)")}
-    for col, decl in BOOKING_COLUMNS.items():
-        if col not in have:
-            conn.execute(f"ALTER TABLE bookings ADD COLUMN {col} {decl}")
     conn.executescript(SCHEMA_AFTER)
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 def get_meta(conn: sqlite3.Connection, key: str) -> str | None:

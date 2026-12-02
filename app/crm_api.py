@@ -135,7 +135,9 @@ def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
         "customer_id": r["customer_id"],
         "customer_name": r["customer_name"],
         "weekday": r["weekday"],
-        "block": r["block"],
+        "start_min": r["start_min"],
+        "start": _hm(r["start_min"]),
+        "end": _hm(r["start_min"] + r["duration_min"]),
         "duration_min": r["duration_min"],
         "step_weeks": r["step_weeks"],
         "first_date": r["first_date"],
@@ -208,7 +210,7 @@ def get_booking(booking_id: int, conn: sqlite3.Connection = Depends(get_conn)):
 def open_tasks(conn: sqlite3.Connection = Depends(get_conn)):
     """Käynnit, joille ei ole tekijää: toimiston työjono."""
     rows = conn.execute(
-        "SELECT g.visit_date, g.reason_code, g.reason, b.id AS booking_id, b.block, cu.name AS customer_name,"
+        "SELECT g.visit_date, g.reason_code, g.reason, b.id AS booking_id, b.start_min, cu.name AS customer_name,"
         " c.name AS cleaner_name FROM booking_gaps g JOIN bookings b ON b.id = g.booking_id"
         " JOIN customers cu ON cu.id = b.customer_id JOIN cleaners c ON c.id = b.cleaner_id"
         " WHERE g.covered_by IS NULL AND b.status = 'voimassa' ORDER BY g.visit_date").fetchall()
@@ -248,7 +250,8 @@ class BookingIn(BaseModel):
     site_card: SiteCardIn = SiteCardIn()
     cleaner_id: int
     weekday: int = Field(ge=0, le=4)
-    block: int = Field(ge=0, le=len(config.BLOCKS) - 1)
+    # Aloitus minuutteina keskiyöstä. CRM hyväksyy minkä tahansa 15 minuutin aloituksen.
+    start_min: int = Field(ge=0, le=24 * 60 - 60)
     duration_min: int = Field(ge=60, le=180)
     step_weeks: int
     first_date: date
@@ -270,10 +273,11 @@ def _occurs(first: date, step: int, end: date | None, d: date) -> bool:
 
 
 def _overlaps(conn, body: BookingIn, work: dict[int, set[date]]) -> list[dict]:
-    """Onko jollakin tekijällä jo käynti samassa lohkossa niinä päivinä, joina hän tekisi tämän käynnin."""
+    """Onko jollakin tekijällä jo käynti, joka menee ajallisesti päällekkäin tämän kanssa niinä
+    päivinä, joina hän tekisi tämän käynnin. Sama sääntö kuin hakulogiikassa (config.overlaps)."""
     rows = conn.execute("SELECT id, cleaner_id, first_date, step_weeks, end_date FROM bookings"
-                        " WHERE weekday = ? AND block = ? AND status = 'voimassa'",
-                        (body.weekday, body.block)).fetchall()
+                        " WHERE weekday = ? AND status = 'voimassa' AND start_min < ? AND start_min + duration_min > ?",
+                        (body.weekday, body.start_min + body.duration_min, body.start_min)).fetchall()
     out = []
     for r in rows:
         subs = {date.fromisoformat(s["visit_date"]): s["cleaner_id"] for s in conn.execute(
@@ -320,6 +324,8 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
         raise HTTPException(422, "Rytmin pitää olla 1, 2 tai 4 viikkoa")
     if body.first_date.weekday() != body.weekday:
         raise HTTPException(422, "Ensimmäinen käynti ei osu valitulle viikonpäivälle")
+    if body.start_min % 15 or body.start_min + body.duration_min > 24 * 60:
+        raise HTTPException(422, "Aloitusajan pitää olla 15 minuutin välein ja käynnin saman päivän aikana")
     if body.customer.area not in config.AREAS:
         raise HTTPException(422, "Tuntematon alue")
     involved = {body.cleaner_id} | {s.cleaner_id for s in body.substitutions}
@@ -383,10 +389,10 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
             (c.name.strip(), c.area, c.address.strip(), c.phone.strip(), int(c.pets), int(c.windows),
              sc.goals.strip(), sc.specifics.strip(), sc.dont.strip(), now)).lastrowid
         bid = conn.execute(
-            "INSERT INTO bookings (customer_id, cleaner_id, weekday, block, duration_min, step_weeks, first_date,"
+            "INSERT INTO bookings (customer_id, cleaner_id, weekday, start_min, duration_min, step_weeks, first_date,"
             " end_date, created_at, source, idempotency_key, main_start, main_contract_end, ack_start,"
             " ack_contract, ack_uncovered) VALUES (?,?,?,?,?,?,?,NULL,?,'ensikaynti',?,?,?,?,?,?)",
-            (cust, body.cleaner_id, body.weekday, body.block, body.duration_min, body.step_weeks,
+            (cust, body.cleaner_id, body.weekday, body.start_min, body.duration_min, body.step_weeks,
              body.first_date.isoformat(), now, body.idempotency_key, main["start_date"], main["end_date"],
              int(body.acknowledge_start), int(body.acknowledge_contract),
              int(body.acknowledge_uncovered))).lastrowid
@@ -434,7 +440,8 @@ def cancel_booking(booking_id: int, body: CancelIn, conn: sqlite3.Connection = D
             conn.execute("ROLLBACK")
             raise HTTPException(404, "Varausta ei löydy")
         info = {"booking_id": r["id"], "customer_name": r["customer_name"], "cleaner_name": r["cleaner_name"],
-                "weekday": r["weekday"], "block": r["block"], "step_weeks": r["step_weeks"]}
+                "weekday": r["weekday"], "start_min": r["start_min"], "duration_min": r["duration_min"],
+                "step_weeks": r["step_weeks"]}
         if r["status"] == CANCELLED:
             # Jo peruttu: idempotentti vastaus. Tarkistetaan ennen versiota, koska peruminen kasvattaa
             # versiota ja uudelleenyritys vanhalla versiolla saisi muuten 409:n.

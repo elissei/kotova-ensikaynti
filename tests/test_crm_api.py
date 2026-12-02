@@ -31,7 +31,7 @@ def _payload(cleaner, versions, **kw):
     first = kw.pop("first_date", "2030-01-02")   # keskiviikko
     p = {"customer": {"name": "Testi Asiakas", "area": "ita-helsinki"},
          "site_card": {"goals": "keittiö", "specifics": "kissa", "dont": "ei kemikaaleja"},
-         "cleaner_id": cleaner, "weekday": 2, "block": 0, "duration_min": 180, "step_weeks": 2,
+         "cleaner_id": cleaner, "weekday": 2, "start_min": 480, "duration_min": 180, "step_weeks": 2,
          "first_date": first, "substitutions": [], "expected_versions": versions}
     p.update(kw)
     return p

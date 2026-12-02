@@ -5,7 +5,7 @@ from app import search
 from app.domain import Absence, Booking, Cleaner, Query, Substitution
 
 F = date(2027, 1, 4)   # maanantai
-WED, MORNING, NOON = 2, 0, 1
+WED, MORNING, NOON = 2, 8 * 60, 11 * 60    # ke, aloitus 8.00 ja 11.00
 
 
 def cleaner(id=1, name="Testi Tekijä", home="ita-helsinki", mode="auto", **kw) -> Cleaner:
@@ -22,7 +22,7 @@ def query(**kw) -> Query:
 
 
 def booking(cid, wd=WED, bl=MORNING, step=2, first=F + timedelta(days=WED), dur=180, id=1, subs=()):
-    return Booking(id=id, cleaner_id=cid, weekday=wd, block=bl, duration_min=dur, step_weeks=step, first_date=first,
+    return Booking(id=id, cleaner_id=cid, weekday=wd, start_min=bl, duration_min=dur, step_weeks=step, first_date=first,
                    substitutions=tuple(subs))
 
 
@@ -64,14 +64,14 @@ def test_monthly_booking_blocks_every_other_a_visit():
 
 def test_static_conditions():
     q = query(windows=True, pets=True)
-    assert search.static_check(cleaner(home="espoon-keskus", mode="julkinen"), q, WED, 0)[0] == "matka"
-    assert search.static_check(cleaner(), q, WED, 0)[0] == "taito"
-    assert search.static_check(cleaner(skills=frozenset({"ikkunat"}), pet_allergy=True), q, WED, 0)[0] == "allergia"
-    assert search.static_check(cleaner(workdays=(0, 1, 3, 4)), query(), WED, 0)[0] == "paiva"
+    assert search.static_check(cleaner(home="espoon-keskus", mode="julkinen"), q, WED, MORNING)[0] == "matka"
+    assert search.static_check(cleaner(), q, WED, MORNING)[0] == "taito"
+    assert search.static_check(cleaner(skills=frozenset({"ikkunat"}), pet_allergy=True), q, WED, MORNING)[0] == "allergia"
+    assert search.static_check(cleaner(workdays=(0, 1, 3, 4)), query(), WED, MORNING)[0] == "paiva"
     mornings = cleaner(day_end=720)
     assert search.static_check(mornings, query(), WED, MORNING)[0] is None
     assert search.static_check(mornings, query(), WED, NOON)[0] == "aika"
-    assert search.static_check(cleaner(home="espoon-keskus", mode="auto"), query(area="nuuksio"), WED, 0)[0] is None
+    assert search.static_check(cleaner(home="espoon-keskus", mode="auto"), query(area="nuuksio"), WED, MORNING)[0] is None
 
 
 def test_employment_and_absence_per_week():
@@ -88,8 +88,8 @@ def test_employment_and_absence_per_week():
 
 def test_hours_wish_is_not_exceeded():
     c = cleaner(weekly_hours=10)
-    other = [booking(1, wd=0, bl=0, step=1, first=F, id=1), booking(1, wd=1, bl=0, step=1, first=F + timedelta(1),
-                                                                     id=2), booking(1, wd=4, bl=0, step=2, first=F + timedelta(4), id=3)]
+    other = [booking(1, wd=0, step=1, first=F, id=1), booking(1, wd=1, step=1, first=F + timedelta(1),
+                                                                     id=2), booking(1, wd=4, step=2, first=F + timedelta(4), id=3)]
     ev = evaluate(c, bookings=other)   # A-viikoilla 9 h, B-viikoilla 6 h
     assert ev.covered == 0 and ev.weeks[0].reason == "tunnit"
     ev = evaluate(c, query(phase=1), bookings=other)
@@ -100,7 +100,7 @@ def test_substitution_moves_occupancy_to_substitute():
     main, sub = cleaner(1), cleaner(2, "Toinen")
     b = booking(1, subs=[Substitution(date(2027, 1, 20), 2)])
     load = search.build_load([b], F, 13)
-    assert (date(2027, 1, 20), MORNING) in load.busy[2] and (date(2027, 1, 20), MORNING) not in load.busy[1]
+    assert load.is_busy(2, date(2027, 1, 20), MORNING, 180) and not load.is_busy(1, date(2027, 1, 20), MORNING, 180)
     assert evaluate(main, bookings=[b]).weeks[1].reason is None
     assert evaluate(sub, bookings=[b]).weeks[1].reason == "varattu"
 
@@ -110,31 +110,34 @@ def test_substitution_moves_occupancy_to_substitute():
 def test_cell_colors_and_counts():
     q = query()
     full_a, full_b = cleaner(1, "Aino"), cleaner(2, "Eero")
-    cell = search.evaluate_cell([full_a, full_b], q, WED, 0, search.build_load([], F, 13), {})
+    cell = search.evaluate_cell([full_a, full_b], q, WED, MORNING, search.build_load([], F, 13), {})
     assert cell.status == "green" and cell.count == 2
 
     holiday = Absence(1, date(2027, 2, 15), date(2027, 2, 19), "vuosiloma")
-    cell = search.evaluate_cell([full_a], q, WED, 0, search.build_load([], F, 13),
+    cell = search.evaluate_cell([full_a], q, WED, MORNING, search.build_load([], F, 13),
                                 search.absences_by_cleaner([holiday]))
     assert cell.status == "yellow" and cell.count == 1 and (cell.best_covered, cell.total) == (6, 7)
 
     short = cleaner(3, "Helmi", employment="maaraaikainen", end=date(2027, 1, 31))   # 2/7 < 60 %
-    cell = search.evaluate_cell([short], q, WED, 0, search.build_load([], F, 13), {})
+    cell = search.evaluate_cell([short], q, WED, MORNING, search.build_load([], F, 13), {})
     assert cell.status == "red" and cell.reason == "määräaikaiset päättyvät"
     assert "päättyy 31.1.2027" in cell.reason_lines[0]
 
 
 def test_red_reasons_and_nearest_green():
     far = cleaner(home="espoon-keskus", mode="julkinen")
-    cell = search.evaluate_cell([far], query(), WED, 0, search.build_load([], F, 13), {})
+    cell = search.evaluate_cell([far], query(), WED, MORNING, search.build_load([], F, 13), {})
     assert cell.status == "red" and cell.reason == "alueella ei tekijöitä"
 
     c = cleaner()
     busy = booking(1, step=1)
     cells = search.evaluate_grid([c], [], [busy], query())
-    red = next(x for x in cells if x.weekday == WED and x.block == MORNING)
+    red = next(x for x in cells if x.weekday == WED and x.start == MORNING)
     assert red.status == "red" and red.reason == "kaikki varattu"
-    assert red.nearest == (WED, NOON)                       # sama päivä ennen viereistä päivää
+    # ke 9 ja 10 menevät päällekkäin varauksen kanssa. Viereinen päivä samaan aikaan (etäisyys 2)
+    # voittaa saman päivän 11.00:n (3 riviä).
+    assert [x.status for x in cells if x.weekday == WED][:4] == ["red", "red", "red", "green"]
+    assert red.nearest == (1, MORNING)                      # ti 8.00
 
 
 # ------------------------------------------------------------------ pisteytys
@@ -145,15 +148,15 @@ def test_scoring_prefers_close_permanent_and_hour_deficit():
     fixed = evaluate(cleaner(3, employment="maaraaikainen", end=date(2028, 1, 1)))
     assert near.score > far.score and near.score > fixed.score
     assert "sopimus voimassa toistaiseksi" in near.notes and any(n.startswith("+0 km") for n in near.notes)
-    full_week = [booking(4, wd=d, bl=b, step=1, first=F + timedelta(d), id=10 * d + b)
-                 for d in (0, 1) for b in (0, 1, 2)]                          # 18 h/vko
+    full_week = [booking(4, wd=d, bl=b, step=1, first=F + timedelta(d), id=10 * d + i)
+                 for d in (0, 1) for i, b in enumerate((480, 660, 840))]      # 18 h/vko
     busy = evaluate(cleaner(4, weekly_hours=20), bookings=full_week)
     free = evaluate(cleaner(5, weekly_hours=20))
     assert free.score > busy.score and "tuntivajetta 20 h/vko" in free.notes
 
 
 def test_cell_lists_best_first():
-    cells = search.evaluate_cell([cleaner(1, "Kaukana", home="tikkurila"), cleaner(2, "Lähellä")], query(), WED, 0,
+    cells = search.evaluate_cell([cleaner(1, "Kaukana", home="tikkurila"), cleaner(2, "Lähellä")], query(), WED, MORNING,
                                  search.build_load([], F, 13), {})
     assert [e.cleaner.name for e in cells.candidates] == ["Lähellä", "Kaukana"]
 
@@ -170,8 +173,8 @@ def test_substitute_prefers_one_person_and_skips_contract_weeks():
     bookings = [blocker]
     load = search.build_load(bookings, F, 26)
     by_c = search.absences_by_cleaner([holiday])
-    ev = search.evaluate_candidate(main, q, WED, 0, load, by_c)
-    plan = search.suggest_substitutes(ev, [main, one_week, all_weeks], q, WED, 0, load, by_c)
+    ev = search.evaluate_candidate(main, q, WED, MORNING, load, by_c)
+    plan = search.suggest_substitutes(ev, [main, one_week, all_weeks], q, WED, MORNING, load, by_c)
     assert {c.name for _, c in plan.assignments} == {"Kaikki viikot"}
     assert [d for d, _ in plan.assignments] == [date(2027, 2, 3), date(2027, 2, 17), date(2027, 3, 3)]
     assert plan.uncovered == []
@@ -204,7 +207,7 @@ def test_missing_first_visit_drops_otherwise_better_candidate():
 
 def _red(cleaners, q, bookings=()):
     load = search.build_load(list(bookings), F, 13)
-    return search.evaluate_cell(cleaners, q, WED, 0, load, {})
+    return search.evaluate_cell(cleaners, q, WED, MORNING, load, {})
 
 
 def test_red_reason_windows_and_pets_combination():
@@ -225,3 +228,23 @@ def test_red_reason_new_recruit_is_not_contract_end():
     assert cell.reason == "uusi tekijä ei vielä aloittanut" and "aloittaa 1.3.2027" in cell.reason_lines[0]
     ending = cleaner(2, employment="maaraaikainen", end=date(2027, 1, 31))
     assert _red([ending], query()).reason == "määräaikaiset päättyvät"
+
+
+# ------------------------------------------------------------------ aloitusajat tunnin välein
+
+def test_start_rows_depend_on_duration():
+    from app import config
+    assert config.start_rows(120) == [h * 60 for h in range(8, 16)]      # 8.00–15.00
+    assert config.start_rows(180) == [h * 60 for h in range(8, 15)]      # 8.00–14.00
+    assert config.start_rows(150)[-1] == 14 * 60                          # 14.00–16.30 mahtuu, 15.00 ei
+    assert config.time_range(14 * 60, 150) == "14–16.30"
+
+
+def test_overlapping_intervals_block_but_touching_does_not():
+    c = cleaner()
+    morning = booking(1, step=1)                                          # ke 8–11 joka viikko
+    assert [evaluate(c, bookings=[morning], bl=h * 60).full for h in (8, 9, 10, 11)] == [False, False, False, True]
+    assert evaluate(c, bookings=[morning], bl=9 * 60).weeks[0].reason == "varattu"
+    assert evaluate(c, bookings=[booking(1, step=1, dur=120)], bl=10 * 60).full      # 8–10, sitten 10–13
+    late = booking(1, step=1, bl=9 * 60, dur=150)                         # 9–11.30
+    assert not evaluate(c, query(duration_min=120), bookings=[late], bl=11 * 60).full

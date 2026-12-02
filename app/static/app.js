@@ -10,7 +10,7 @@
   const CSRF = document.querySelector('meta[name="csrf-token"]').content;
   const FIELDS = ["name", "address", "phone", "goals", "specifics", "dont"];
   let grid = null;            // viimeisin kalenterivastaus
-  let selected = null;        // {weekday, block}
+  let selected = null;        // {weekday, start}
   let cellData = null;        // viimeisin ruutuvastaus
   let gridReq = 0;
   let cellReq = 0;
@@ -87,8 +87,15 @@
       const before = grid;
       grid = g;
       renderPhases(g);
+      // Rivit riippuvat käynnin kestosta: jos valittu aloitus ei enää ole kalenterissa, valinta poistuu.
+      if (selected && !g.rows.some((r) => r.start === selected.start)) {
+        selected = null;
+        openFor = null;
+        detailEl.classList.add("empty");
+        detailEl.innerHTML = '<p class="muted">Valittu aloitusaika ei sovi tälle kestolle. Napauta uutta ruutua.</p>';
+      }
       renderGrid(g, opts.highlight ? before : null);
-      if (selected && !opts.keepDetail) loadCell(selected.weekday, selected.block, { quiet: true });
+      if (selected && !opts.keepDetail) loadCell(selected.weekday, selected.start, { quiet: true });
     } catch (e) {
       if (e.message !== "401" && my === gridReq) titleEl.textContent = "Virhe: " + e.message;
     } finally {
@@ -113,16 +120,17 @@
   function renderGrid(g, before) {
     titleEl.textContent = g.title;
     let html = '<div class="gh"></div>' + g.days.map((d) => `<div class="gh">${esc(d)}</div>`).join("");
-    g.blocks.forEach((bl, b) => {
-      html += `<div class="bh">${esc(bl)}</div>`;
+    g.rows.forEach((row) => {
+      const b = row.start;
+      html += `<div class="bh">${esc(row.label)}</div>`;
       g.days.forEach((_, wd) => {
-        const c = g.cells.find((x) => x.weekday === wd && x.block === b);
-        const prev = before && before.cells.find((x) => x.weekday === wd && x.block === b);
+        const c = g.cells.find((x) => x.weekday === wd && x.start === b);
+        const prev = before && before.cells.find((x) => x.weekday === wd && x.start === b);
         const changed = prev && (prev.count !== c.count || prev.status !== c.status);
-        const sel = selected && selected.weekday === wd && selected.block === b;
+        const sel = selected && selected.weekday === wd && selected.start === b;
         const what = c.status === "red" ? esc(c.reason) : c.count + (c.count === 1 ? " tekijä" : " tekijää");
         html += `<button type="button" class="cell ${c.status}${sel ? " sel" : ""}${changed ? " changed" : ""}"
-          data-wd="${wd}" data-b="${b}" aria-label="${esc(c.label)}: ${statusWord[c.status]}, ${what}">
+          data-wd="${wd}" data-s="${b}" aria-label="${esc(c.label)}: ${statusWord[c.status]}, ${what}">
           ${cellText(c)}</button>`;
       });
     });
@@ -132,10 +140,10 @@
   gridEl.addEventListener("click", (e) => {
     const btn = e.target.closest(".cell");
     if (!btn) return;
-    selected = { weekday: +btn.dataset.wd, block: +btn.dataset.b };
+    selected = { weekday: +btn.dataset.wd, start: +btn.dataset.s };
     gridEl.querySelectorAll(".cell.sel").forEach((x) => x.classList.remove("sel"));
     btn.classList.add("sel");
-    loadCell(selected.weekday, selected.block);
+    loadCell(selected.weekday, selected.start);
   });
 
   form.addEventListener("change", (e) => {
@@ -144,12 +152,12 @@
   });
 
   // ---------------------------------------------------------------- ruutu
-  async function loadCell(wd, b, opts = {}) {
+  async function loadCell(wd, start, opts = {}) {
     const my = ++cellReq;
     if (!opts.quiet) detailEl.innerHTML = '<p class="muted">Haetaan tekijöitä…</p>';
     detailEl.classList.remove("empty");
     try {
-      const d = await getJSON("/api/ruutu?" + qs({ ...params(), pv: wd, lohko: b }));
+      const d = await getJSON("/api/ruutu?" + qs({ ...params(), pv: wd, alku: start }));
       if (my !== cellReq) return;          // käyttäjä ehti valita toisen ruudun
       cellData = d;
       renderDetail(d, opts.message);
@@ -170,7 +178,7 @@
       if (d.reason_lines.length) html += `<ul class="small">${d.reason_lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
       html += "</div>";
       if (c.nearest) {
-        html += `<p>Lähin vihreä vaihtoehto: <button type="button" class="chip go" data-wd="${c.nearest.weekday}" data-b="${c.nearest.block}">${esc(c.nearest.label)} →</button></p>`;
+        html += `<p>Lähin vihreä vaihtoehto: <button type="button" class="chip go" data-wd="${c.nearest.weekday}" data-s="${c.nearest.start}">${esc(c.nearest.label)} →</button></p>`;
       } else {
         html += `<p class="muted">Tällä aikajänteellä ei ole vihreää ruutua. Kokeile lyhyempää jännettä tai keltaista ruutua tuuraajan kanssa.</p>`;
       }
@@ -228,9 +236,9 @@
   detailEl.addEventListener("click", (e) => {
     const go = e.target.closest(".go");
     if (go) {
-      selected = { weekday: +go.dataset.wd, block: +go.dataset.b };
+      selected = { weekday: +go.dataset.wd, start: +go.dataset.s };
       renderGrid(grid, null);
-      loadCell(selected.weekday, selected.block);
+      loadCell(selected.weekday, selected.start);
       return;
     }
     const pick = e.target.closest(".pick");
@@ -247,7 +255,7 @@
     const k = cellData.candidates.find((x) => x.id === id);
     openFor = id;
     // Uusi idempotenssiavain vain, kun varattava kokonaisuus vaihtuu.
-    const ctx = JSON.stringify([params(), cellData.cell.weekday, cellData.cell.block, id]);
+    const ctx = JSON.stringify([params(), cellData.cell.weekday, cellData.cell.start, id]);
     if (ctx !== formCtx) { formCtx = ctx; formKey = newKey(); }
     const slot = art.querySelector(".bookslot");
     const useSubs = draft.subs !== false;
@@ -304,7 +312,7 @@
     const subs = useSubs ? k.substitutes : [];
     subs.forEach((s) => (versions[s.cleaner_id] = s.version));
     const body = {
-      query: params(), weekday: cellData.cell.weekday, block: cellData.cell.block, cleaner_id: k.id,
+      query: params(), weekday: cellData.cell.weekday, start: cellData.cell.start, cleaner_id: k.id,
       versions, substitutions: subs.map((s) => ({ date: s.date, cleaner_id: s.cleaner_id })),
       acknowledge_start: !!(el.ack_start && el.ack_start.checked),
       acknowledge_contract: !!(el.ack_contract && el.ack_contract.checked),
@@ -329,7 +337,7 @@
       const msg = `<p class="flash err" role="alert">${esc(j.error || "Kalenteri muuttui.")}</p>`;
       formCtx = null;
       await loadGrid({ highlight: true, keepDetail: true });
-      await loadCell(cellData.cell.weekday, cellData.cell.block, { quiet: true, message: msg, scroll: true });
+      await loadCell(cellData.cell.weekday, cellData.cell.start, { quiet: true, message: msg, scroll: true });
       return;
     }
     if (!r.ok) { showErr(j.error || "Varaus epäonnistui."); return; }
@@ -339,7 +347,7 @@
     openFor = null;
     formCtx = null;
     await loadGrid({ highlight: true, keepDetail: true });
-    await loadCell(cellData.cell.weekday, cellData.cell.block, { quiet: true, message: msg, scroll: true });
+    await loadCell(cellData.cell.weekday, cellData.cell.start, { quiet: true, message: msg, scroll: true });
   }
 
   restoreParams();

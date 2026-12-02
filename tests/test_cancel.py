@@ -14,20 +14,20 @@ from tests.test_errors import FailingTransport
 Q12 = {"alue": "ita-helsinki", "rytmi": "2", "vaihe": "0", "kesto": "180", "janne": "12"}
 
 
-def _count(client, wd=2, bl=0):
+def _count(client, wd=2, st=480):
     cells = client.get("/api/kalenteri", params=Q12).json()["cells"]
-    return next(c["count"] for c in cells if c["weekday"] == wd and c["block"] == bl)
+    return next(c["count"] for c in cells if c["weekday"] == wd and c["start"] == st)
 
 
 def _book(client, name="Peru Testinen", subs=True, **extra):
     """Varaa ke 8–11 parhaalle tekijälle (Sari) komponentin kautta, kuten selain tekee."""
     tok = page_csrf(client)
-    cell = client.get("/api/ruutu", params={**Q12, "pv": 2, "lohko": 0}).json()
+    cell = client.get("/api/ruutu", params={**Q12, "pv": 2, "alku": 480}).json()
     best = cell["candidates"][0]
     chosen = best["substitutes"] if subs else []
     versions = {str(best["id"]): best["version"]} | {str(s["cleaner_id"]): s["version"] for s in chosen}
     r = client.post("/api/varaa", headers={"X-CSRF-Token": tok}, json={
-        "query": Q12, "weekday": 2, "block": 0, "cleaner_id": best["id"], "versions": versions,
+        "query": Q12, "weekday": 2, "start": 480, "cleaner_id": best["id"], "versions": versions,
         "substitutions": [{"date": s["date"], "cleaner_id": s["cleaner_id"]} for s in chosen],
         "customer": {"name": name}, **extra})
     assert r.status_code == 200, r.text
@@ -194,27 +194,22 @@ def test_cancelled_booking_leaves_open_task_queue(client):
     assert tasks() == []
 
 
-def test_old_database_gets_cancel_columns():
-    """Aiemmin luotuun kantaan lisätään perumisen sarakkeet, eikä dataa menetetä."""
+def test_old_schema_database_is_rebuilt_and_reseeded():
+    """Vanhan demoversion kanta (kolmen tunnin lohkot, ei perumista) luodaan alusta ja data uudelleen."""
+    from app.crm_seed import ensure_fresh
     path = Path(tempfile.mkdtemp(prefix="ensikaynti-vanha-")) / "vanha.db"
     old = sqlite3.connect(path)
-    old.executescript(crm_db.SCHEMA.replace(
-        """    status TEXT NOT NULL DEFAULT 'voimassa',     -- voimassa | peruttu (peruttua ei poisteta: historia säilyy)
-    cancelled_at TEXT, cancel_reason TEXT,
-    cancel_key TEXT,                             -- perumisen idempotenssiavain
-    version INTEGER NOT NULL DEFAULT 1);         -- varauksen oma versio (perumisen versiotarkistus)""",
-        "    dummy INTEGER);"))
-    old.execute("INSERT INTO cleaners (id, name, home_area, travel_mode, employment, start_date, work_time,"
-                " weekly_hours, workdays, day_start, day_end) VALUES (1,'A','x','auto','vakituinen','2026-01-01',"
-                "'kokoaika',37.5,'0,1,2,3,4',480,960)")
-    old.execute("INSERT INTO customers (id, name, area, created_at, source) VALUES (1,'B','x','2026-01-01','seed')")
-    old.execute("INSERT INTO bookings (customer_id, cleaner_id, weekday, block, duration_min, step_weeks,"
-                " first_date, created_at, source) VALUES (1,1,0,0,180,2,'2026-12-07','2026-12-01','seed')")
+    old.executescript("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                      "CREATE TABLE bookings (id INTEGER PRIMARY KEY, weekday INTEGER, block INTEGER);"
+                      "INSERT INTO meta VALUES ('anchor', '2026-11-30');"
+                      "INSERT INTO bookings (weekday, block) VALUES (2, 0);")
     old.commit()
-    assert "status" not in {r[1] for r in old.execute("PRAGMA table_info(bookings)")}
     old.close()
     conn = connect(path)
-    crm_db.init(conn)
-    row = conn.execute("SELECT status, version, cancel_key FROM bookings").fetchone()
-    assert (row["status"], row["version"], row["cancel_key"]) == ("voimassa", 1, None)
+    assert ensure_fresh(conn) is True                        # tyhjä uusi kanta → demodata luodaan
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(bookings)")}
+    assert {"start_min", "status", "version", "cancel_key"} <= cols and "block" not in cols
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == crm_db.SCHEMA_VERSION
+    assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] > 100
+    assert ensure_fresh(conn) is False                       # toinen käynnistys ei luo uudelleen
     conn.close()

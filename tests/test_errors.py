@@ -30,15 +30,15 @@ class FailingTransport(httpx.AsyncBaseTransport):
         return resp
 
 
-def _cell(client, wd=2, bl=0, q=Q12):
-    return client.get("/api/ruutu", params={**q, "pv": wd, "lohko": bl}).json()
+def _cell(client, wd=2, st=480, q=Q12):
+    return client.get("/api/ruutu", params={**q, "pv": wd, "alku": st}).json()
 
 
 def _body(cell, cand, subs=True, **extra):
     versions = {str(cand["id"]): cand["version"]}
     chosen = cand["substitutes"] if subs else []
     versions.update({str(s["cleaner_id"]): s["version"] for s in chosen})
-    return {"query": Q12, "weekday": cell["cell"]["weekday"], "block": cell["cell"]["block"],
+    return {"query": Q12, "weekday": cell["cell"]["weekday"], "start": cell["cell"]["start"],
             "cleaner_id": cand["id"], "versions": versions,
             "substitutions": [{"date": s["date"], "cleaner_id": s["cleaner_id"]} for s in chosen],
             "customer": {"name": "Virhe Testinen"}, **extra}
@@ -55,7 +55,7 @@ def test_crm_timeout_and_connection_error_give_503(client):
         app.state.crm_transport = FailingTransport(error=err)
         r = client.get("/api/kalenteri", params=Q12)
         assert r.status_code == 503 and "CRM ei vastaa" in r.json()["error"]
-        assert client.get("/api/ruutu", params={**Q12, "pv": 2, "lohko": 0}).status_code == 503
+        assert client.get("/api/ruutu", params={**Q12, "pv": 2, "alku": 480}).status_code == 503
     app.state.crm_transport = None
 
 
@@ -172,7 +172,7 @@ def test_malformed_input_gives_400_and_long_text_422(client):
     h = {"X-CSRF-Token": tok}
     assert client.post("/api/varaa", headers=h, content=b"not json").status_code == 400
     assert client.post("/api/varaa", headers=h, json=[1, 2]).status_code == 400
-    assert client.post("/api/varaa", headers=h, json={"weekday": 2, "block": 0, "cleaner_id": 1,
+    assert client.post("/api/varaa", headers=h, json={"weekday": 2, "start": 480, "cleaner_id": 1,
                                                       "customer": "merkkijono"}).status_code == 400
     cell = _cell(client)
     body = _body(cell, cell["candidates"][0])

@@ -22,7 +22,7 @@ def _wed(k: int) -> str:
 
 def _payload(main, versions, **kw):
     p = {"customer": {"name": "Sääntö Testinen", "area": "ita-helsinki"}, "cleaner_id": main["id"],
-         "weekday": 2, "block": 0, "duration_min": 180, "step_weeks": 2, "first_date": _wed(0),
+         "weekday": 2, "start_min": 480, "duration_min": 180, "step_weeks": 2, "first_date": _wed(0),
          "horizon_end": _wed(12), "expected_versions": versions}
     p.update(kw)
     return p
@@ -65,17 +65,22 @@ def test_late_start_fixed_term_needs_both_acknowledgements(client):
     assert b["acknowledged"] == {"late_start": True, "contract_end": True, "uncovered_visits": True}
 
 
-def test_block_overlap_is_rejected_even_with_fresh_version(client):
+def test_time_overlap_is_rejected_even_with_fresh_version(client):
     sari = _people(client)["Sari Laaksonen"]
     r = client.post("/crm/api/bookings", headers=AUTH, json=_payload(sari, {str(sari["id"]): sari["version"]}))
     assert r.status_code == 201
     fresh = _people(client)["Sari Laaksonen"]
     r = client.post("/crm/api/bookings", headers=AUTH, json=_payload(fresh, {str(fresh["id"]): fresh["version"]}))
     assert r.status_code == 409 and r.json()["kind"] == "overlap"
-    # B-viikot ovat seedissä jo varattuja
+    # Eri aloitus, mutta aikaväli leikkaa: ke 9.30–11.30 ja 10–12 menevät päällekkäin 8–11:n kanssa.
+    for start in (9 * 60 + 30, 10 * 60):
+        r = client.post("/crm/api/bookings", headers=AUTH,
+                        json=_payload(fresh, {str(fresh["id"]): fresh["version"]}, start_min=start, duration_min=120))
+        assert r.status_code == 409 and r.json()["kind"] == "overlap", start
+    # Aloitus, joka ei ole 15 minuutin välein, hylätään.
     r = client.post("/crm/api/bookings", headers=AUTH,
-                    json=_payload(fresh, {str(fresh["id"]): fresh["version"]}, first_date=_wed(1)))
-    assert r.status_code == 409 and r.json()["kind"] == "overlap"
+                    json=_payload(fresh, {str(fresh["id"]): fresh["version"]}, start_min=11 * 60 + 5))
+    assert r.status_code == 422
 
 
 def test_absence_and_employment_changes_bump_version(client):

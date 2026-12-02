@@ -93,7 +93,7 @@ def to_absence(j: dict) -> Absence:
 
 
 def to_booking(j: dict) -> Booking:
-    return Booking(id=j["id"], cleaner_id=j["cleaner_id"], weekday=j["weekday"], block=j["block"],
+    return Booking(id=j["id"], cleaner_id=j["cleaner_id"], weekday=j["weekday"], start_min=j["start_min"],
                    duration_min=j["duration_min"], step_weeks=j["step_weeks"], first_date=_d(j["first_date"]),
                    end_date=_d(j["end_date"]), customer=j.get("customer_name", ""),
                    substitutions=tuple(Substitution(_d(s["date"]), s["cleaner_id"]) for s in j["substitutions"]))
