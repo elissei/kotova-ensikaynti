@@ -61,6 +61,8 @@ class Booking:
     end_date: date | None = None
     customer: str = ""
     substitutions: tuple[Substitution, ...] = field(default_factory=tuple)
+    # Käynnit, joilla vakiotekijä ei ole paikalla (tuurattu tai avoin tehtävä).
+    gap_dates: tuple[date, ...] = field(default_factory=tuple)
 
     def occurs_on(self, d: date) -> bool:
         if d.weekday() != self.weekday or d < self.first_date:
@@ -69,17 +71,18 @@ class Booking:
             return False
         return (d - self.first_date).days % (7 * self.step_weeks) == 0
 
-    def assignee_on(self, d: date) -> int:
+    def assignee_on(self, d: date) -> int | None:
+        """Kuka tekee käynnin: tuuraaja, vakiotekijä tai ei kukaan (avoin tehtävä)."""
         for s in self.substitutions:
             if s.date == d:
                 return s.cleaner_id
-        return self.cleaner_id
+        return None if d in self.gap_dates else self.cleaner_id
 
 
 @dataclass(frozen=True)
 class Query:
     area: str
-    rhythm: int                      # krt/kk: 1, 2 tai 4
+    rhythm: int                      # 4 = joka viikko, 2 = joka 2. viikko, 1 = joka 4. viikko
     phase: int                       # monesko viikko alkaen ensimmäinen käynti on (0..väli-1)
     duration_min: int
     horizon_months: int

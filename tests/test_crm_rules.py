@@ -23,7 +23,7 @@ def _wed(k: int) -> str:
 def _payload(main, versions, **kw):
     p = {"customer": {"name": "Sääntö Testinen", "area": "ita-helsinki"}, "cleaner_id": main["id"],
          "weekday": 2, "start_min": 480, "duration_min": 180, "step_weeks": 2, "first_date": _wed(0),
-         "horizon_end": _wed(12), "expected_versions": versions}
+         "end_date": _wed(12), "expected_versions": versions}
     p.update(kw)
     return p
 

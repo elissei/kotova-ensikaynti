@@ -1,7 +1,7 @@
 """Hakulogiikka: puhtaita funktioita, joilla ei ole tietokanta- eikä HTTP-riippuvuuksia.
 
 Kulku:
-1. `visit_dates` laskee rytmin ja aloitusviikon perusteella aikajänteen käyntipäivät.
+1. `visit_dates` laskee rytmin ja aloitusviikon perusteella sopimusjakson käyntipäivät.
 2. `evaluate_candidate` tarkistaa yhden tekijän kovat ehdot jokaiselta käyntiviikolta
    ja laskee kattavuuden ja pisteet.
 3. `evaluate_cell` kokoaa ruudun värin, luvun ja punaisen ruudun syyn.
@@ -97,6 +97,8 @@ def build_load(bookings: list[Booking], first_monday: date, weeks: int) -> Load:
             d = first_monday + timedelta(weeks=i, days=b.weekday)
             if b.occurs_on(d):
                 who = b.assignee_on(d)
+                if who is None:          # avoin tehtävä: ei kuormita vakiotekijää
+                    continue
                 load.busy[who][d].append((b.start_min, b.start_min + b.duration_min))
                 load.hours[who][first_monday + timedelta(weeks=i)] += b.duration_min / 60
     return load

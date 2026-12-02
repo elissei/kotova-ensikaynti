@@ -6,6 +6,7 @@ hakulogiikalla (search.py). Se ei tuo CRM:n tietokantamoduulia.
 from __future__ import annotations
 
 import hmac
+import html
 import json
 import secrets
 import time
@@ -134,7 +135,8 @@ def index(request: Request):
     for key, (label, city, _, _) in config.AREAS.items():
         areas.setdefault(city, []).append((key, label))
     opts = {"areas": areas, "default_area": config.DEFAULT_AREA, "horizons": list(config.HORIZONS),
-            "default_horizon": config.DEFAULT_HORIZON, "rhythms": [1, 2, 4], "default_rhythm": config.DEFAULT_RHYTHM,
+            "default_horizon": config.DEFAULT_HORIZON, "rhythms": [(r, RHYTHM_TEXT[r]) for r in (1, 2, 4)],
+            "default_rhythm": config.DEFAULT_RHYTHM,
             "durations": config.DURATIONS, "default_duration": config.DEFAULT_DURATION,
             "services": [(k, v["label"], v["recurring"], v["env"]) for k, v in config.SERVICES.items()],
             "default_service": config.DEFAULT_SERVICE}
@@ -148,13 +150,15 @@ async def booking_page(request: Request, booking_id: int):
     try:
         b = await crm(request).get_booking(booking_id)
     except CrmError as e:
-        return HTMLResponse(f"<p>{e.detail}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
+        return HTMLResponse(f"<p>{html.escape(e.detail)}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
     first = date.fromisoformat(b["first_date"])
     slot = f"{config.WEEKDAY_NAMES[b['weekday']]} {config.time_range(b['start_min'], b['duration_min'])}"
     rhythm = step_text(b["step_weeks"])
     first_text = f"{search.fi_date(first)} (vk {iso_week(first)})"
+    period = (f", viimeinen käynti {search.fi_date(date.fromisoformat(b['end_date']))}" if b.get("end_date")
+              else ", toistaiseksi voimassa")
     return render(request, "booking.html", b=b, raw=json.dumps(b, ensure_ascii=False, indent=2),
-                  when=f"{slot}, {rhythm}, ensimmäinen käynti {first_text}", slot=slot, rhythm=rhythm,
+                  when=f"{slot}, {rhythm}, ensimmäinen käynti {first_text}{period}", slot=slot, rhythm=rhythm,
                   first_text=first_text, cancelled_at=fi_timestamp(b.get("cancelled_at")),
                   service=service_label(b.get("service")),
                   area=config.AREAS.get(b["customer"]["area"], ("?",))[0])
@@ -188,10 +192,11 @@ async def bookings_page(request: Request):
     try:
         rows = await crm(request).list_bookings(source="ensikaynti", status="kaikki")
     except CrmError as e:
-        return HTMLResponse(f"<p>{e.detail}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
+        return HTMLResponse(f"<p>{html.escape(e.detail)}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
     items = [{"id": b["id"], "customer": b["customer_name"], "cleaner": b["cleaner_name"],
               "slot": cell_label(b["weekday"], b["start_min"], b["duration_min"]),
               "rhythm": step_text(b["step_weeks"]), "first": search.fi_short(date.fromisoformat(b["first_date"])),
+              "last": search.fi_short(date.fromisoformat(b["end_date"])) if b.get("end_date") else None,
               "service": service_label(b.get("service"), short=True),
               "cancelled": b["status"] == "peruttu", "cancelled_at": fi_timestamp(b.get("cancelled_at"))}
              for b in sorted(rows, key=lambda b: b["id"], reverse=True)]
@@ -246,7 +251,7 @@ async def load(request: Request, q: Query) -> Snapshot:
 def describe(q: Query) -> str:
     return (f"{service_label(q.service, short=True).capitalize()} · {config.AREAS[q.area][0]} · "
             f"{RHYTHM_TEXT[q.rhythm]} · {q.duration_min / 60:g} h · "
-            f"{q.horizon_months} kk ({config.HORIZONS[q.horizon_months]} vk alkaen "
+            f"sopimusjakso {q.horizon_months} kk ({config.HORIZONS[q.horizon_months]} vk alkaen "
             f"{search.fi_short(q.first_monday)})")
 
 
@@ -381,7 +386,7 @@ async def api_cell(request: Request):
         "cell": cell_json(cell, q.duration_min),
         "title": f"{config.WEEKDAY_NAMES[wd]} {config.time_range(st, q.duration_min)}",
         "subtitle": f"{RHYTHM_TEXT[q.rhythm]} · ensimmäinen käynti {search.fi_short(dates[0])} (vk {iso_week(dates[0])})"
-                    f" · {len(dates)} käyntiä {q.horizon_months} kk:ssa",
+                    f" · {len(dates)} käyntiä {q.horizon_months} kk:n sopimusjaksolla",
         "first_date": dates[0].isoformat(),
         "service": service_json(q),
         "candidates": [candidate_json(ev, plans[ev.cleaner.id]) for ev in cell.candidates],
@@ -492,7 +497,8 @@ async def api_book(request: Request):
                       "area_m2": area_m2, "message": fields["message"]},
         "cleaner_id": cid, "weekday": wd, "start_min": st, "duration_min": q.duration_min,
         "step_weeks": config.RHYTHMS[q.rhythm], "first_date": dates[0].isoformat(),
-        "horizon_end": dates[-1].isoformat(),
+        # Varaus tehdään valitulle sopimusjaksolle: viimeinen käynti on jakson viimeinen käyntipäivä.
+        "end_date": dates[-1].isoformat(),
         "substitutions": [{"date": d.isoformat(), "cleaner_id": c} for d, c in subs_in],
         "gaps": gaps, **acks,
         # Versiot, jotka käyttäjä näki ruudun tiedoissa (ei juuri haettuja), jotta väliin tullut muutos huomataan.
@@ -511,7 +517,7 @@ async def api_book(request: Request):
         return crm_error(e)
     who = next(c.name for c in snap.cleaners if c.id == cid)
     n_open = res.get("open_tasks", 0)
-    msg = (f"Varattu ({service_label(q.service, short=True)}): {cell_label(wd, st, q.duration_min)}, {RHYTHM_TEXT[q.rhythm]} alkaen {search.fi_short(dates[0])}, "
+    msg = (f"Varattu ({service_label(q.service, short=True)}): {cell_label(wd, st, q.duration_min)}, {RHYTHM_TEXT[q.rhythm]} {search.fi_short(dates[0])}–{search.fi_short(dates[-1])}, "
            f"vakiotekijä {who}" + (f", tuuraajia {len(subs_in)} käynnille" if subs_in else "")
            + (f", {n_open} käyntiä avoimina tehtävinä" if n_open else "") + ".")
     if res.get("replayed"):

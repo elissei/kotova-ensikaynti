@@ -3,10 +3,10 @@
 > **Ongelma:** ensikäynnin tekijä joutuu soittamaan toimistoon, jotta toistuva aika ja vakiotekijä saadaan sovittua.
 > **Ratkaisu:** puhelimella käytettävä komponentti näyttää CRM:n/ERP:n rajapinnasta vapaat toistuvat paikat koko sopimusjaksolle ja varaa paikan saman tien.
 > **Poikkeus:** jos paikka on vapaa vain osan jaksosta (loma, määräaikainen sopimus), haku näyttää viikot ja ehdottaa tuuraajaa.
-> **Kokeile näin:** kirjaudu (`demo`), vaihda aikajänteeksi 12 kk, napauta keltaista ruutua ke 8–11 ja varaa.
+> **Kokeile näin:** kirjaudu (`demo`), vaihda sopimusjaksoksi 12 kk, napauta keltaista ruutua ke 8–11 ja varaa.
 > **Demo:** https://ensikaynti-demo.onrender.com (ilmaistaso: ensimmäinen avaus voi kestää noin minuutin) · **Koodi:** https://github.com/elissei/kotova-ensikaynti
 
-Selaimessa toimiva minidemo siivousyrityksen vuorosuunnitteluun. Kokenut siivooja tekee uuden asiakkaan ensikäynnin ja sopii samalla toistuvan ajan ja vakiotekijän puhelimellaan. Toimistoon ei tarvitse soittaa.
+**Tiivistelmä.** Selaimessa toimiva minidemo siivousyrityksen vuorosuunnitteluun. Kun kokenut siivooja tekee uudelle asiakkaalle ensikäynnin, hän sopii saman tien toistuvan ajan ja vakiotekijän puhelimellaan, eikä toimistoon tarvitse soittaa. Hän valitsee alueen, palvelun, rytmin (joka viikko, joka 2. tai joka 4. viikko), käynnin keston ja sopimusjakson (1–12 kk). Viikkokalenteri näyttää tasatuntiset aloitusajat vihreinä, keltaisina tai punaisina sen mukaan, ehtiikö soveltuva tekijä kaikille jakson käynneille. Varaus tehdään sopimusjaksolle, ja varaus ja peruminen kulkevat demo-CRM:n rajapinnan kautta versiotarkistuksella ja idempotenssiavaimella. Jos vakiotekijä ei pääse kaikille käynneille, haku ehdottaa tuuraajaa, ja avoimiksi jäävät käynnit kirjataan toimistolle.
 
 Kaikki data on kuvitteellista. Demo ei ole yhteydessä oikeisiin järjestelmiin.
 
@@ -14,7 +14,7 @@ Kaikki data on kuvitteellista. Demo ei ole yhteydessä oikeisiin järjestelmiin.
 
 Uusi asiakas tulee usein kokeilusiivouksen tai kampanjan kautta, ja ensimmäiselle käynnille menee kokenut siivooja. Asiakkaan kotona sovitaan jatkosta: kuinka usein, minä päivänä ja kuka siivoaa jatkossa. Oletuksemme mukaan siivooja joutuu nyt soittamaan toimistoon, jotta joku tarkistaa vapaat ajat ERP:stä. Asiakas odottaa, ja kauppa voi jäädä auki.
 
-Demossa ensikäynnin tekijä valitsee alueen, palvelun, rytmin, käynnin keston ja aikajänteen. Viikkokalenteri näyttää heti, mitkä toistuvat ajat ovat vapaina koko jaksolle, mitkä osittain ja mitkä eivät ollenkaan, ja miksi.
+Demossa ensikäynnin tekijä valitsee alueen, palvelun, rytmin, käynnin keston ja sopimusjakson. Viikkokalenteri näyttää heti, mitkä toistuvat ajat ovat vapaina koko jaksolle, mitkä osittain ja mitkä eivät ollenkaan, ja miksi.
 
 ## Ominaisuudet
 
@@ -22,6 +22,8 @@ Demossa ensikäynnin tekijä valitsee alueen, palvelun, rytmin, käynnin keston 
 - **Palvelu.** Valikossa ovat Kotovan sivuston palvelut. Toistuvina voi varata säännöllisen kotisiivouksen, sosiaalipalvelusiivouksen ja toimistosiivouksen. Kertasiivous, muuttosiivous ja ikkunanpesu näkyvät harmaina (ks. Oletukset ja rajaukset). Palvelu tallentuu varaukseen ja näkyy Tehdyt varaukset -sivulla ja varauksen tiedoissa.
 - **Soveltuvat tekijät.** Toimistosiivouksessa kalenteri, tekijäehdotukset ja tuuraajat huomioivat vain tekijät, joiden sopimukseen kuuluvat liike- ja toimitilat. Kotisiivouksessa vastaavasti vain ne, joiden sopimukseen kuuluvat kotitaloudet. Punainen ruutu kertoo, jos soveltuvia tekijöitä ei ole tai ne ovat varattuja.
 - **Liiketilan kohdekortti.** Toimistosiivouksen varauksessa kysytään neliöt ja vapaa viesti tekijälle. Ne näkyvät kohdekortissa, joka jaetaan myös tuuraajille.
+- **Varaus sopimusjaksolle.** Varaus tehdään valitulle sopimusjaksolle (1, 3, 6 tai 12 kk): sen viimeinen käynti on jakson viimeinen käyntipäivä, ja juuri tämä jakso tarkistetaan kalenterissa. Jatkosta sovitaan jakson lopussa (ei demossa).
+- **Rytmi** on käyntien väli: joka viikko, joka 2. viikko (A- tai B-viikot) tai joka 4. viikko. Joka 4. viikko on demon versio "kerran kuussa", ja vuodessa tulee 13 käyntiä, ei 12.
 - **Varaus ja tuuraajat.** Osittain vapaalle ajalle ehdotetaan tuuraajaa, ja poikkeukset tallentuvat CRM:ään.
 - **Peruminen.** Tehdyt varaukset -sivulta voi perua varauksen vahvistusdialogin kautta.
 - **Opastus.** Ensimmäisellä käyntikerralla avautuu vaiheittainen opastus (Seuraava, Edellinen, Ohita), joka korostaa kohdan, jota vaihe koskee. Ohitus muistetaan selaimeen, ja opastuksen saa uudelleen yläpalkin ?-painikkeesta.
@@ -34,8 +36,8 @@ Demossa ensikäynnin tekijä valitsee alueen, palvelun, rytmin, käynnin keston 
 
 ## Kokeilupolku arvioijalle
 
-1. Kirjaudu tunnuksella `demo`. Salasana annetaan erikseen. Opastus avautuu ensimmäisellä kerralla: käy se läpi tai paina Ohita. Oletusvalinnat ovat valmiiksi Itä-Helsinki, säännöllinen kotisiivous, 2 krt/kk, 3 h ja 3 kk.
-2. Vaihda aikajänteeksi **12 kk**. Vihreitä ruutuja on vähemmän ja keltaisia enemmän, koska kesälomat ja määräaikaisten sopimusten päättymiset osuvat jaksolle.
+1. Kirjaudu tunnuksella `demo`. Salasana annetaan erikseen. Opastus avautuu ensimmäisellä kerralla: käy se läpi tai paina Ohita. Oletusvalinnat ovat valmiiksi Itä-Helsinki, säännöllinen kotisiivous, joka 2. viikko, 3 h ja sopimusjakso 3 kk.
+2. Vaihda sopimusjaksoksi **12 kk**. Vihreitä ruutuja on vähemmän ja keltaisia enemmän, koska kesälomat ja määräaikaisten sopimusten päättymiset osuvat jaksolle.
 3. Napauta keltaista ruutua **ke 8–11**. Paras tekijä Sari Laaksonen kattaa 24/26 käyntiä. Hän on kesälomalla kahdella käyntiviikolla, ja haku ehdottaa niille tuuraajan. Viikkonauha näyttää jokaisen käyntiviikon. Sininen viikko tarkoittaa tuuraajaa.
 4. Valitse Sari, täytä asiakkaan nimi ja kohdekortti ja varaa. Ruudun luku pienenee (3 → 2) ja ruutu välähtää. Linkki "Näytä varaus CRM:ssä" näyttää varauksen sellaisena kuin CRM-rajapinta sen palauttaa. Kohdekortti on jaettu myös tuuraajalle.
 5. Napauta punaista ruutua **pe 14–17**. Näet syyn ("soveltuvat tekijät varattu"), tekijäkohtaiset syyt ja painikkeen lähimpään vihreään vaihtoehtoon.
@@ -43,7 +45,7 @@ Demossa ensikäynnin tekijä valitsee alueen, palvelun, rytmin, käynnin keston 
 
 Lisäksi kannattaa kokeilla:
 
-- **B-viikot** (aloitusviikko) ja rytmit 1 ja 4 krt/kk.
+- **B-viikot** (aloitusviikko) ja rytmit joka viikko ja joka 4. viikko.
 - **Ikkunanpesu** ja **lemmikki**. Ne karsivat tekijöitä taidon ja eläinallergian perusteella.
 - Alue **Nuuksio**. Kaikki 35 ruutua ovat punaisia, ja syynä on "alueella ei tekijöitä", koska ainoa lähellä asuva kulkee julkisilla.
 - Ruutu **ke 8–11** 12 kk:n näkymässä: Aleksi Mattila (22/26) on listalla viimeisenä, koska hän aloittaa vasta myöhemmin ja ensikäynnin hoitaisi tuuraaja.
@@ -76,11 +78,11 @@ selain ──► / (komponentti: web.py) ──► adapter.py (httpx) ──► 
 - **`/crm/api` (demo-CRM).** Token-suojattu JSON-rajapinta (`Authorization: Bearer …`). Se esittää yrityksen omaa CRM:ää/ERP:tä.
   - `GET /crm/api/cleaners`: siivoojat, työsuhteet, työajat, taidot, sopimuksen työympäristöt (`work_environments`) ja kalenterin versio.
   - `GET /crm/api/absences?from=&to=`: poissaolot.
-  - `GET /crm/api/bookings?from=&to=&status=&source=`: toistuvat varaukset ja tuuraukset. Oletuksena vain voimassa olevat (kalenterin kuormitus). `status=kaikki` tuo myös perutut, ja `source=ensikaynti` rajaa tämän komponentin tekemiin.
+  - `GET /crm/api/bookings?from=&to=&status=&source=`: toistuvat varaukset, tuuraukset ja vakiotekijän aukkopäivät (`gap_dates`). Oletuksena vain voimassa olevat (kalenterin kuormitus). `status=kaikki` tuo myös perutut, ja `source=ensikaynti` rajaa tämän komponentin tekemiin.
   - `GET /crm/api/bookings/{id}`: varaus (palvelu, aloitus `start_min` ja kesto), asiakas, kohdekortti (myös liiketilan `area_m2` ja `message`), vakiotekijän puuttuvat käynnit syineen (`gaps`), avoimet tehtävät (`open_tasks`) ja vahvistukset (`acknowledged`).
-  - `POST /crm/api/bookings`: uusi varaus. Aloitus annetaan minuutteina (`start_min`, 15 minuutin välein), ja palvelun (`service`) pitää olla toistuva. Kaikkien tekijöiden sopimukseen pitää kuulua palvelun työympäristö, ja toimistosiivouksessa neliöt ovat pakolliset. Varauksessa on kolme suojaa:
+  - `POST /crm/api/bookings`: uusi varaus. Aloitus annetaan minuutteina (`start_min`, 15 minuutin välein), sopimusjakson viimeinen käyntipäivä on pakollinen (`end_date`, enintään noin kaksi vuotta), ja palvelun (`service`) pitää olla toistuva. Kaikkien tekijöiden sopimukseen pitää kuulua palvelun työympäristö, ja toimistosiivouksessa neliöt ovat pakolliset. Varauksessa on kolme suojaa:
     - **Versiotarkistus.** Kutsussa kerrotaan `expected_versions`, eli minkä version kunkin tekijän kalenterista kutsuja näki. Versio kasvaa, kun tekijälle tehdään varaus tai kun hänen poissaolonsa tai työsuhteensa muuttuu (SQLite-triggerit, joten myös muut kanavat kuin tämä rajapinta kasvattavat versiota). Jos versio on muuttunut, vastaus on **409** (`kind: version`).
-    - **Aikojen päällekkäisyys.** Vaikka versio täsmäisi, CRM tarkistaa, ettei tekijällä ole jo käyntiä, joka menee ajallisesti päällekkäin uuden kanssa niinä päivinä, joina hän tekisi uuden käynnin (esim. 8–11 ja 10–12). Peräkkäiset käynnit (8–11 ja 11–13) sallitaan. Ristiriidasta tulee **409** (`kind: overlap`).
+    - **Aikojen päällekkäisyys.** Vaikka versio täsmäisi, CRM tarkistaa koko sopimusjaksolta, ettei tekijällä ole jo käyntiä, joka menee ajallisesti päällekkäin uuden kanssa niinä päivinä, joina hän tekisi uuden käynnin (esim. 8–11 ja 10–12). Olemassa olevan varauksen aukkopäivinä vakiotekijä ei ole varattu. Peräkkäiset käynnit (8–11 ja 11–13) sallitaan. Ristiriidasta tulee **409** (`kind: overlap`).
     - **Idempotenssiavain.** Lomake luo avaimen kerran. Jos sama avain tulee uudelleen (esim. yhteys katkesi ja käyttäjä painaa uudelleen), CRM palauttaa jo tehdyn varauksen eikä tee tuplaa.
 
     Tarkistukset ja kirjoitus tehdään samassa `BEGIN IMMEDIATE` -transaktiossa. Jos vakiotekijältä puuttuu käyntejä, kutsun pitää kertoa ne syineen sekä vahvistukset: myöhemmin alkava työsuhde, kesken päättyvä määräaikainen sopimus ja ilman tekijää jäävät käynnit. Tuuraamattomat käynnit tallentuvat avoimiksi tehtäviksi.
@@ -134,7 +136,7 @@ Komponentti saa työkalenterin tiedot aina ajantasaisina rajapinnan kautta. Sill
 ## Valinnat ja perustelut
 
 - **Toistuva paikka arvioidaan viikko viikolta koko jänteeltä.** Jokaiselle käyntiviikolle tarkistetaan työsuhde, poissaolot, työpäivä ja työaika, onko aika vapaa koko keston ajan, ylittyykö tuntitoive sekä työympäristö, taidot ja rajoitteet. Näin kesäloma 7 kuukauden päästä näkyy jo nyt.
-- **Rytmi ja pariteetti.** Kahden viikon rytmi on A- tai B-viikot. Kerran kuussa tarkoittaa joka neljättä viikkoa (neljä kiertoa). Käyttäjä valitsee aloitusviikon, ja vaihtoehdon nimessä näkyvät ISO-viikkonumerot. Viikot lasketaan kalenterin ensimmäisestä maanantaista, joten vuodenvaihde (2026 on 53 viikon vuosi) ei sotke pariteettia.
+- **Rytmi ja pariteetti.** Joka 2. viikko on A- tai B-viikot. Joka 4. viikko on neljän viikon kierto (13 käyntiä vuodessa). Kalenterikuukauden mukaan toistuvaa käyntiä ei mallinneta, joten käyttöliittymä ei puhu "kerrasta kuussa". Käyttäjä valitsee aloitusviikon, ja vaihtoehdon nimessä näkyvät ISO-viikkonumerot. Viikot lasketaan kalenterin ensimmäisestä maanantaista, joten vuodenvaihde (2026 on 53 viikon vuosi) ei sotke pariteettia.
 - **Pisteytys** (`config.SCORE`):
   - matka kotoa: −1,5/km (kilometrikorvaus)
   - tuntivajeen täyttyminen: +2/h, enintään käynnin kesto
@@ -152,7 +154,9 @@ Komponentti saa työkalenterin tiedot aina ajantasaisina rajapinnan kautta. Sill
 - **Punaisen ruudun syy** päätellään järjestyksessä: kukaan ei ylety alueelle → kenenkään sopimukseen ei kuulu palvelun työympäristö → taito tai allergia → työaika → yleisin viikkokohtainen este (varattu, sopimus, poissa). Jos palvelu rajaa tekijöitä työympäristön mukaan, syy kertoo, että soveltuvat tekijät ovat varattuja, ja tekijäkohtaiset syyt listataan vain soveltuville. Lisäksi näytetään lähin vihreä ruutu. Etäisyys lasketaan riveinä, ja päivän vaihto vastaa kahta riviä.
 - **Matka** lasketaan linnuntiestä, kertoimesta 1,25 ja kulkutavasta. Enimmäismatka on 35 min.
 - **Versiotarkistus ja päällekkäisyystarkistus lukon sijaan.** Varauslukko rajattiin pois. Versio paljastaa, että tekijän tiedot (varaukset, poissaolot, työsuhde) ovat muuttuneet haun jälkeen. Päällekkäisyystarkistus estää tuplavarauksen silloinkin, kun muutos on tullut kanavasta, joka ei kasvata versiota. Haku, CRM ja esimerkkidata käyttävät samaa aikavälien päällekkäisyyssääntöä (`config.overlaps`). Testi `test_two_simultaneous_posts_only_one_wins` varmistaa, että kahdesta samanaikaisesta varauksesta vain toinen menee läpi.
-- **Osittain katetun paikan varaus tallentaa poikkeukset.** CRM:ään tallentuvat vakiotekijän puuttuvat käynnit syineen, tuuraajat, avoimiksi jäävät käynnit ja käyttäjän vahvistukset sekä vakiotekijän työsuhteen alku- ja päättymispäivä varaushetkellä. Varaus itse on toistaiseksi voimassa (`end_date` tyhjä), koska asiakassopimus jatkuu, vaikka vakiotekijän sopimus päättyisi. Sen jälkeisistä käynneistä tulee avoimia tehtäviä.
+- **Osittain katetun paikan varaus tallentaa poikkeukset.** CRM:ään tallentuvat vakiotekijän puuttuvat käynnit syineen, tuuraajat, avoimiksi jäävät käynnit ja käyttäjän vahvistukset sekä vakiotekijän työsuhteen alku- ja päättymispäivä varaushetkellä. Varaus on voimassa sopimusjakson loppuun, vaikka vakiotekijän sopimus päättyisi aiemmin. Sen jälkeisistä käynneistä tulee avoimia tehtäviä.
+- **Varaus päättyy sopimusjakson loppuun.** Ulkoinen arvio löysi virheen: varaus tallentui toistaiseksi voimassa olevaksi, mutta päällekkäisyys tarkistettiin vain valitulta jaksolta. Myöhemmin alkava toinen varaus samaan aikaan saattoi siksi mennä päällekkäin jakson jälkeen. Vaihtoehtoja oli kaksi: tarkistaa kahden toistuvan sarjan törmäys ilman ylärajaa tai kirjata varaukselle päättymispäivä. Demossa valittiin päättymispäivä (`end_date` = jakson viimeinen käynti), koska silloin kalenterin tarkistama jakso, CRM:n päällekkäisyystarkistus ja varauksen voimassaolo ovat sama asia. Esimerkkidatan vanhat asiakkaat ovat edelleen toistaiseksi voimassa, ja uusi varaus tarkistetaan niitä vastaan koko jaksoltaan.
+- **Avoin käynti ei kuluta vakiotekijän aikaa.** Jos vakiotekijä ei pääse käynnille, se kirjataan aukoksi (tuuraaja tai avoin tehtävä). Hakulogiikka ja CRM:n päällekkäisyystarkistus eivät laske aukkopäivää vakiotekijän työksi, joten vapautunut aika voidaan tarjota muille.
 - **Ei salasanaoletusta.** Jos `DEMO_PASSWORD` puuttuu, prosessi arpoo kertakäyttöisen salasanan ja kirjoittaa sen lokiin (paikallinen kehitys). `SECRET_KEY` ja `CRM_API_TOKEN` arvotaan samoin, jos niitä ei ole asetettu.
 
 ## Demodata
@@ -164,7 +168,7 @@ Siivoojia on 20, kaikilla suomalainen nimi. Asiakkaita on noin 300, ja kaikki ti
 - kesälomia (3–4 vk), hiihtolomia (viikko 8 tai 9) ja yksittäisiä vapaita maanantaisin tai perjantaisin
 - kotialueita Helsingissä, Espoossa ja Vantaalla, kulkutapana auto tai julkiset, taitona ikkunanpesu, rajoitteena eläinallergia
 - sopimuksen työympäristöt: 10 tekijällä kotitaloudet, 4:llä liike- ja toimitilat ja 6:lla molemmat (oletus, ks. yllä)
-- kalentereita, jotka ovat 60–95 % täynnä tuntitoiveesta toistuvia varauksia (1, 2 tai 4 krt/kk), jotka alkavat tasatunnein ja kestävät 2–3 h. Uuden rekryn kalenteri täyttyy vasta aloituspäivästä alkaen.
+- kalentereita, jotka ovat 60–95 % täynnä tuntitoiveesta toistuvia, toistaiseksi voimassa olevia varauksia (joka viikko, joka 2. tai joka 4. viikko), jotka alkavat tasatunnein ja kestävät 2–3 h. Uuden rekryn kalenteri täyttyy vasta aloituspäivästä alkaen.
 - varauksia palveluittain: kotisiivous, sosiaalipalvelusiivous ja toimistosiivous. Yritysasiakkaiden nimet ovat keksittyjä (esim. "Mallitoimisto Oy").
 
 Data luodaan suhteessa kalenterin ensimmäiseen viikkoon (seuraava maanantai), ja satunnaisuudella on kiinteä siemen. Kokeilupolun kaksi ruutua (ke 8–11 ja pe 14–17) on rakennettu käsin, jotta polku toimii päivästä riippumatta. Testi `test_kokeilupolku.py` ajaa polun kuudella eri päivällä (1.12.2026–30.1.2027).
@@ -217,6 +221,7 @@ Kaikki testit menevät läpi. Testitiedostot:
   - kirjautumisyritysten rajoitus
 - `test_cancel.py`: peruminen vapauttaa paikan (ruudun luku palaa) ja sama aika voidaan varata uudelleen, soft delete (historia säilyy, avoimet tehtävät poistuvat), idempotentti uusi yritys ja jo peruttu varaus, 409 ja uudelleenhaku, token, web-polku CSRF:llä, CRM:n katkos (503) sekä vanhan tietokannan uudelleenluonti.
 - `test_services.py`: toimistosiivous käyttää vain tekijöitä, joiden sopimukseen kuuluvat liiketilat, punaisen ruudun syyt ("ei soveltuvia tekijöitä", "soveltuvat tekijät varattu"), esimerkkidatan työympäristöt, CRM:n hylkäykset (kertaluonteinen palvelu, neliöt puuttuvat, väärä työympäristö), harmaat kertapalvelut ja palvelun, neliöiden ja viestin tallennus ja näkyminen.
+- `test_review_fixes.py`: ulkoisen arvion löydökset: jakson jälkeen alkava varaus ei mene päällekkäin, päättymispäivä on pakollinen, avoin käynti ei kuormita vakiotekijää haussa eikä CRM:ssä, CRM:n virheteksti escapetaan HTML:ssä ja rytmin ja sopimusjakson nimet käyttöliittymässä.
 - `test_kokeilupolku.py`: kokeilupolun vaiheet 1–6 kuudella eri päivällä.
 - `test_architecture.py`: komponentti ei tuo CRM:n sisäisiä moduuleja.
 

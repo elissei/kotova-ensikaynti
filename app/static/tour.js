@@ -10,8 +10,8 @@
             "Toimistosiivouksessa kalenteri näyttää vain tekijät, joiden sopimukseen kuuluvat liike- ja toimitilat.",
       targets: ["#palvelu-wrap", "#kesto-wrap"] },
     { title: "Valitse jakso ja rytmi",
-      text: "Rytmi kertoo, montako käyntiä kuukaudessa. Aikajänne on jakso, jolta vapaat ajat tarkistetaan, " +
-            "esimerkiksi 12 kk. Aloitusviikko valitsee A- tai B-viikot.",
+      text: "Rytmi kertoo käyntien välin: joka viikko, joka 2. viikko tai joka 4. viikko. Sopimusjakso on aika, " +
+            "jolle varaus tehdään ja jolta vapaat ajat tarkistetaan, esimerkiksi 12 kk. Aloitusviikko valitsee A- tai B-viikot.",
       targets: ["#rytmi-wrap", "#janne-wrap", "#vaihe-wrap"] },
     { title: "Lue värit",
       text: "Vihreä: tekijä ehtii kaikille käynneille, ja luku kertoo, montako tekijää. Keltainen: vain osalle, " +

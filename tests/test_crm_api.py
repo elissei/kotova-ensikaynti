@@ -1,5 +1,5 @@
 """Demo-CRM:n rajapinta: token, data ja versiotarkistus."""
-from datetime import date
+from datetime import date, timedelta
 
 from tests.conftest import AUTH
 
@@ -32,7 +32,8 @@ def _payload(cleaner, versions, **kw):
     p = {"customer": {"name": "Testi Asiakas", "area": "ita-helsinki"},
          "site_card": {"goals": "keittiö", "specifics": "kissa", "dont": "ei kemikaaleja"},
          "cleaner_id": cleaner, "weekday": 2, "start_min": 480, "duration_min": 180, "step_weeks": 2,
-         "first_date": first, "substitutions": [], "expected_versions": versions}
+         "first_date": first, "end_date": str(date.fromisoformat(first) + timedelta(weeks=12)),
+         "substitutions": [], "expected_versions": versions}
     p.update(kw)
     return p
 

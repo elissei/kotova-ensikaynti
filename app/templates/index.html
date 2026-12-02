@@ -20,13 +20,13 @@
 
       <fieldset class="seg" id="rytmi-wrap">
         <legend>Rytmi</legend>
-        {% for r in opts.rhythms %}
-        <label><input type="radio" name="rytmi" value="{{ r }}" {% if r == opts.default_rhythm %}checked{% endif %}><span>{{ r }} krt/kk</span></label>
+        {% for r, label in opts.rhythms %}
+        <label><input type="radio" name="rytmi" value="{{ r }}" {% if r == opts.default_rhythm %}checked{% endif %}><span>{{ label }}</span></label>
         {% endfor %}
       </fieldset>
 
       <fieldset class="seg horizon" id="janne-wrap">
-        <legend>Aikajänne</legend>
+        <legend>Sopimusjakso</legend>
         {% for h in opts.horizons %}
         <label><input type="radio" name="janne" value="{{ h }}" {% if h == opts.default_horizon %}checked{% endif %}><span>{{ h }} kk</span></label>
         {% endfor %}
@@ -76,6 +76,6 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="/static/app.js?v=9"></script>
-<script src="/static/tour.js?v=2"></script>
+<script src="/static/app.js?v=10"></script>
+<script src="/static/tour.js?v=3"></script>
 {% endblock %}

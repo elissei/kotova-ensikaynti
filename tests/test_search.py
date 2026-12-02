@@ -21,9 +21,9 @@ def query(**kw) -> Query:
     return Query(**base)
 
 
-def booking(cid, wd=WED, bl=MORNING, step=2, first=F + timedelta(days=WED), dur=180, id=1, subs=()):
+def booking(cid, wd=WED, bl=MORNING, step=2, first=F + timedelta(days=WED), dur=180, id=1, subs=(), gap_dates=()):
     return Booking(id=id, cleaner_id=cid, weekday=wd, start_min=bl, duration_min=dur, step_weeks=step, first_date=first,
-                   substitutions=tuple(subs))
+                   substitutions=tuple(subs), gap_dates=tuple(gap_dates))
 
 
 def evaluate(c, q=None, bookings=(), absences=(), wd=WED, bl=MORNING):

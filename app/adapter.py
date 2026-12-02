@@ -97,7 +97,8 @@ def to_booking(j: dict) -> Booking:
     return Booking(id=j["id"], cleaner_id=j["cleaner_id"], weekday=j["weekday"], start_min=j["start_min"],
                    duration_min=j["duration_min"], step_weeks=j["step_weeks"], first_date=_d(j["first_date"]),
                    end_date=_d(j["end_date"]), customer=j.get("customer_name", ""),
-                   substitutions=tuple(Substitution(_d(s["date"]), s["cleaner_id"]) for s in j["substitutions"]))
+                   substitutions=tuple(Substitution(_d(s["date"]), s["cleaner_id"]) for s in j["substitutions"]),
+                   gap_dates=tuple(_d(x) for x in j.get("gap_dates", [])))
 
 
 class CrmClient:

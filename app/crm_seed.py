@@ -3,7 +3,7 @@
 Data luodaan suhteessa kalenterin ensimmäiseen viikkoon (seuraava maanantai), joten demo
 näyttää aina samalta päivästä riippumatta. Satunnaisuus on kiinteällä siemenellä.
 
-Kalenterit täytetään 60–95 % tuntitoiveesta toistuvilla varauksilla (1, 2 tai 4 krt/kk),
+Kalenterit täytetään 60–95 % tuntitoiveesta toistuvilla varauksilla (joka viikko, joka 2. tai joka 4. viikko),
 jotka alkavat tasatunnein ja kestävät 2–3 h. Varaukset eivät mene tekijällä päällekkäin.
 Kaksi aikaa on rakennettu käsin, jotta arvioijan kokeilupolku toimii joka päivä:
 

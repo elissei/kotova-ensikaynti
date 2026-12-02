@@ -192,7 +192,7 @@
       if (c.nearest) {
         html += `<p>Lähin vihreä vaihtoehto: <button type="button" class="chip go" data-wd="${c.nearest.weekday}" data-s="${c.nearest.start}">${esc(c.nearest.label)} →</button></p>`;
       } else {
-        html += `<p class="muted">Tällä aikajänteellä ei ole vihreää ruutua. Kokeile lyhyempää jännettä tai keltaista ruutua tuuraajan kanssa.</p>`;
+        html += `<p class="muted">Tällä sopimusjaksolla ei ole vihreää ruutua. Kokeile lyhyempää jaksoa tai keltaista ruutua tuuraajan kanssa.</p>`;
       }
     } else {
       html += c.status === "yellow"

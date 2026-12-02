@@ -5,7 +5,7 @@ Esittää yrityksen omaa CRM:ää/ERP:tä. Token-suojattu (Authorization: Bearer
 Uusi varaus (POST /bookings) suojataan kolmella tavalla:
 * versiotarkistus: kutsuja kertoo, minkä version kunkin tekijän kalenterista se näki
   (versio kasvaa varauksista, poissaoloista ja työsuhteen muutoksista)
-* lohkojen päällekkäisyyden tarkistus: tekijällä ei saa olla toista käyntiä samassa lohkossa
+* aikojen päällekkäisyyden tarkistus: tekijällä ei saa olla toista käyntiä, joka menee ajallisesti päällekkäin
 * idempotenssiavain: sama avain palauttaa saman varauksen, joten uudelleenyritys ei tee tuplaa
 Tarkistukset ja kirjoitus tehdään samassa `BEGIN IMMEDIATE` -transaktiossa.
 
@@ -29,7 +29,7 @@ from .clock import now_iso
 from .crm_db import get_conn
 from .crm_seed import ensure_fresh
 
-OVERLAP_CHECK_WEEKS = 52   # kuinka pitkälle eteenpäin päällekkäisyydet tarkistetaan
+MAX_PERIOD_WEEKS = 106     # uuden varauksen sopimusjakso enintään noin kaksi vuotta
 REASON_CODES = {"ei_aloittanut", "sopimus", "poissa", "varattu", "tunnit"}
 ACTIVE, CANCELLED = "voimassa", "peruttu"
 
@@ -152,6 +152,9 @@ def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
         "cleaner_name": r["cleaner_name"],
         "created_at": r["created_at"],
         "substitutions": _subs(conn, r["id"]),
+        # Päivät, joina vakiotekijä ei tee käyntiä (tuurattu tai avoin tehtävä). Ei kuormita vakiotekijää.
+        "gap_dates": [g["visit_date"] for g in conn.execute(
+            "SELECT visit_date FROM booking_gaps WHERE booking_id = ? ORDER BY visit_date", (r["id"],))],
     }
     if full:
         c = conn.execute("SELECT * FROM customers WHERE id = ?", (r["customer_id"],)).fetchone()
@@ -269,8 +272,9 @@ class BookingIn(BaseModel):
     acknowledge_uncovered: bool = False
     # tekijän id (merkkijonona, koska JSON) → kalenterin versio, jonka kutsuja näki
     expected_versions: dict[str, int]
-    # Jakso, jolta kutsuja tarkisti käynnit (päällekkäisyys tarkistetaan samalta jaksolta).
-    horizon_end: date | None = None
+    # Sopimusjakson viimeinen käyntipäivä. Uusi varaus tehdään aina jaksolle, jonka käynnit kutsuja
+    # tarkisti, joten päällekkäisyys voidaan tarkistaa koko varauksen ajalta.
+    end_date: date
     idempotency_key: str | None = Field(None, min_length=8, max_length=64)
 
 
@@ -288,11 +292,15 @@ def _overlaps(conn, body: BookingIn, work: dict[int, set[date]]) -> list[dict]:
     for r in rows:
         subs = {date.fromisoformat(s["visit_date"]): s["cleaner_id"] for s in conn.execute(
             "SELECT visit_date, cleaner_id FROM substitutions WHERE booking_id = ?", (r["id"],))}
+        # Vakiotekijän aukkopäivät: hän ei tee käyntiä (tuuraaja on subs-joukossa, avoin käynti ei kuormita ketään).
+        gaps = {date.fromisoformat(g["visit_date"]) for g in conn.execute(
+            "SELECT visit_date FROM booking_gaps WHERE booking_id = ?", (r["id"],))}
         first = date.fromisoformat(r["first_date"])
         end = date.fromisoformat(r["end_date"]) if r["end_date"] else None
         for cid, dates in work.items():
             for d in sorted(dates):
-                if _occurs(first, r["step_weeks"], end, d) and subs.get(d, r["cleaner_id"]) == cid:
+                who = subs.get(d) or (None if d in gaps else r["cleaner_id"])
+                if _occurs(first, r["step_weeks"], end, d) and who == cid:
                     out.append({"cleaner_id": cid, "date": d.isoformat(), "booking_id": r["id"]})
                     break
     return out
@@ -306,7 +314,7 @@ def _validate_gaps(body: BookingIn) -> dict[date, int]:
     for g in body.gaps:
         if g.reason_code not in REASON_CODES:
             raise HTTPException(422, f"Tuntematon syykoodi {g.reason_code}")
-        if not _occurs(body.first_date, body.step_weeks, None, g.date):
+        if not _occurs(body.first_date, body.step_weeks, body.end_date, g.date):
             raise HTTPException(422, f"{g.date} ei ole tämän varauksen käyntipäivä")
     sub_by_date = {}
     for s in body.substitutions:
@@ -330,6 +338,8 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
         raise HTTPException(422, "Rytmin pitää olla 1, 2 tai 4 viikkoa")
     if body.first_date.weekday() != body.weekday:
         raise HTTPException(422, "Ensimmäinen käynti ei osu valitulle viikonpäivälle")
+    if body.end_date < body.first_date or body.end_date > body.first_date + timedelta(weeks=MAX_PERIOD_WEEKS):
+        raise HTTPException(422, "Sopimusjakson päättymispäivä puuttuu, on ennen alkua tai yli kahden vuoden päässä")
     if body.start_min % 15 or body.start_min + body.duration_min > 24 * 60:
         raise HTTPException(422, "Aloitusajan pitää olla 15 minuutin välein ja käynnin saman päivän aikana")
     if body.customer.area not in config.AREAS:
@@ -381,12 +391,11 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
             raise
         gap_dates = {g.date for g in body.gaps}
 
-        # päivät, joina kukin tekijä tekisi käynnin
-        until = body.horizon_end or body.first_date + timedelta(weeks=OVERLAP_CHECK_WEEKS)
-        horizon = [body.first_date + timedelta(weeks=body.step_weeks * k)
-                   for k in range(OVERLAP_CHECK_WEEKS // body.step_weeks + 1)
-                   if body.first_date + timedelta(weeks=body.step_weeks * k) <= until]
-        work: dict[int, set[date]] = {body.cleaner_id: {d for d in horizon if d not in gap_dates}}
+        # Päivät, joina kukin tekijä tekisi käynnin: koko sopimusjakso, koska varaus päättyy end_dateen.
+        visits = [body.first_date + timedelta(weeks=body.step_weeks * k)
+                  for k in range(MAX_PERIOD_WEEKS // body.step_weeks + 1)
+                  if body.first_date + timedelta(weeks=body.step_weeks * k) <= body.end_date]
+        work: dict[int, set[date]] = {body.cleaner_id: {d for d in visits if d not in gap_dates}}
         for d, cid in sub_by_date.items():
             work.setdefault(cid, set()).add(d)
         overlaps = _overlaps(conn, body, work)
@@ -396,7 +405,7 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
                 o["name"] = names[o["cleaner_id"]]
             return JSONResponse(status_code=409, content={
                 "kind": "overlap", "conflicts": overlaps,
-                "detail": "Tekijällä on jo käynti samassa lohkossa. Hae tilanne uudelleen."})
+                "detail": "Tekijällä on jo käynti samaan aikaan. Hae tilanne uudelleen."})
 
         main = next(r for r in rows if r["id"] == body.cleaner_id)
         now = now_iso()
@@ -410,9 +419,9 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
         bid = conn.execute(
             "INSERT INTO bookings (customer_id, cleaner_id, weekday, start_min, duration_min, step_weeks, first_date,"
             " end_date, created_at, source, idempotency_key, main_start, main_contract_end, ack_start,"
-            " ack_contract, ack_uncovered, service) VALUES (?,?,?,?,?,?,?,NULL,?,'ensikaynti',?,?,?,?,?,?,?)",
+            " ack_contract, ack_uncovered, service) VALUES (?,?,?,?,?,?,?,?,?,'ensikaynti',?,?,?,?,?,?,?)",
             (cust, body.cleaner_id, body.weekday, body.start_min, body.duration_min, body.step_weeks,
-             body.first_date.isoformat(), now, body.idempotency_key, main["start_date"], main["end_date"],
+             body.first_date.isoformat(), body.end_date.isoformat(), now, body.idempotency_key, main["start_date"], main["end_date"],
              int(body.acknowledge_start), int(body.acknowledge_contract),
              int(body.acknowledge_uncovered), body.service)).lastrowid
         for d, cid in sub_by_date.items():

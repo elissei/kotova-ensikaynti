@@ -1,5 +1,6 @@
 """Komponentin web-puoli: kirjautuminen, JSON-reitit ja varaus CRM:n kautta."""
 import itertools
+from datetime import date, timedelta
 import re
 from pathlib import Path
 
@@ -142,6 +143,7 @@ def test_change_made_through_crm_api_is_seen_on_next_fetch(client):
     r = client.post("/crm/api/bookings", headers=AUTH, json={
         "customer": {"name": "Toimiston asiakas", "area": "ita-helsinki"}, "cleaner_id": best["id"],
         "weekday": 2, "start_min": 480, "duration_min": 180, "step_weeks": 2, "first_date": cell["first_date"],
+        "end_date": str(date.fromisoformat(cell["first_date"]) + timedelta(weeks=12)),
         "expected_versions": {str(best["id"]): best["version"]}})
     assert r.status_code == 201
     after = _cell(client, 2, 480)

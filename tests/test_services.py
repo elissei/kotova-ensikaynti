@@ -55,7 +55,7 @@ def _crm_payload(client, **kw):
     cs = {c["name"]: c for c in client.get("/crm/api/cleaners", headers=AUTH).json()["cleaners"]}
     who = cs[kw.pop("who", "Jari Mäkinen")]
     p = {"customer": {"name": "Palvelu Testinen", "area": "ita-helsinki"}, "cleaner_id": who["id"],
-         "weekday": 2, "start_min": 480, "duration_min": 120, "step_weeks": 2, "first_date": "2031-01-01",
+         "weekday": 2, "start_min": 480, "duration_min": 120, "step_weeks": 2, "first_date": "2031-01-01", "end_date": "2031-03-26",
          "expected_versions": {str(who["id"]): who["version"]}}
     p.update(kw)
     return p

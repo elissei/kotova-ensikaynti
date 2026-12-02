@@ -13,7 +13,7 @@
     <li class="{% if i.cancelled %}cancelled{% endif %}">
       <a href="/varaus/{{ i.id }}">
         <span class="bl-main"><b>{{ i.customer }}</b> · {{ i.slot }}, {{ i.rhythm }}</span>
-        <span class="bl-sub muted small">#{{ i.id }} · {{ i.service }} · {{ i.cleaner }} · alkaen {{ i.first }}</span>
+        <span class="bl-sub muted small">#{{ i.id }} · {{ i.service }} · {{ i.cleaner }} · {% if i.last %}{{ i.first }}–{{ i.last }}{% else %}alkaen {{ i.first }}{% endif %}</span>
         {% if i.cancelled %}<span class="badge cancelled">Peruttu {{ i.cancelled_at }}</span>{% else %}<span class="badge active">Voimassa</span>{% endif %}
       </a>
     </li>
