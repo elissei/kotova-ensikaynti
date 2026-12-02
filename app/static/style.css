@@ -184,3 +184,25 @@ dialog.confirm h2 { margin-top: 0; font-size: 18px; }
 /* palvelu: liiketilan viesti tekijälle rivinvaihtoineen */
 .pre { white-space: pre-wrap; }
 [hidden] { display: none !important; }
+
+/* opastus */
+.helpbtn { min-width: 44px; min-height: 44px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .6);
+  background: rgba(255, 255, 255, .12); color: inherit; font: inherit; font-weight: 700; font-size: 17px; cursor: pointer; }
+.nl-short { display: none; }
+.tour-spot { position: fixed; z-index: 1000; border-radius: 12px; pointer-events: none;
+  box-shadow: 0 0 0 3px #ffd54a, 0 0 0 9999px rgba(15, 20, 18, .55); transition: all .2s ease; }
+.tour-card { position: fixed; z-index: 1001; right: 24px; bottom: 24px; width: min(380px, calc(100vw - 16px));
+  background: var(--card); color: var(--ink); border-radius: var(--radius); padding: 14px 16px 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+.tour-card h2 { margin: 2px 0 6px; font-size: 18px; }
+.tour-card p { margin: 0 0 10px; }
+.tour-count { font-size: 12px; color: var(--muted); }
+.tour-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tour-nav { display: flex; gap: 8px; }
+.tour-actions button { min-height: 44px; }
+#palvelu-wrap, #kesto-wrap, #rytmi-wrap, #janne-wrap, #vaihe-wrap, .legend, #grid, #detail { scroll-margin-top: 76px; }
+@media (max-width: 480px) {
+  .nl-long { display: none; }
+  .nl-short { display: inline; }
+  .tour-card { left: 8px; right: 8px; bottom: 8px; width: auto; }
+}

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Aikapaikat{% endblock %}
 {% block mainclass %}app{% endblock %}
+{% block navextra %}<button type="button" class="helpbtn" id="tour-open" aria-label="Avaa opastus" title="Opastus">?</button>{% endblock %}
 {% block content %}
 <div class="layout">
   <section class="left">
@@ -17,14 +18,14 @@
         </select>
       </label>
 
-      <fieldset class="seg">
+      <fieldset class="seg" id="rytmi-wrap">
         <legend>Rytmi</legend>
         {% for r in opts.rhythms %}
         <label><input type="radio" name="rytmi" value="{{ r }}" {% if r == opts.default_rhythm %}checked{% endif %}><span>{{ r }} krt/kk</span></label>
         {% endfor %}
       </fieldset>
 
-      <fieldset class="seg horizon">
+      <fieldset class="seg horizon" id="janne-wrap">
         <legend>Aikajänne</legend>
         {% for h in opts.horizons %}
         <label><input type="radio" name="janne" value="{{ h }}" {% if h == opts.default_horizon %}checked{% endif %}><span>{{ h }} kk</span></label>
@@ -39,10 +40,10 @@
         </select>
       </label>
       <div class="row2">
-        <label>Aloitusviikko
+        <label id="vaihe-wrap">Aloitusviikko
           <select name="vaihe" id="vaihe"><option value="0">…</option></select>
         </label>
-        <label>Käynnin kesto
+        <label id="kesto-wrap">Käynnin kesto
           <select name="kesto">
             {% for d in opts.durations %}
             <option value="{{ d }}" {% if d == opts.default_duration %}selected{% endif %}>{{ '%g' % (d / 60) }} h</option>
@@ -76,4 +77,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="/static/app.js?v=9"></script>
+<script src="/static/tour.js?v=2"></script>
 {% endblock %}
