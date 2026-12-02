@@ -221,3 +221,7 @@ dialog.confirm h2 { margin-top: 0; font-size: 18px; }
 .gr-act button { min-height: 44px; }
 @media (max-width: 480px) { .top .logout { gap: 2px; } .navlink { padding: 0 4px; } }
 .navlink, button.link { min-width: 44px; justify-content: center; }
+.login .lead { margin: -6px 0 10px; font-weight: 600; color: var(--brand); }
+.pagetitle { font-size: 19px; margin: 0 0 8px; }
+/* Kapealla näytöllä nimilogo vie Uusi asiakkuus -näkymään, joten erillinen linkki piilotetaan. */
+@media (max-width: 420px) { #nav-uusi { display: none; } }

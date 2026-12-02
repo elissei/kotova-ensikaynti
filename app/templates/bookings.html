@@ -2,10 +2,10 @@
 {% block title %}Tehdyt varaukset{% endblock %}
 {% block mainclass %}narrow wide{% endblock %}
 {% block content %}
-<p><a href="/">← Kalenteriin</a></p>
+<p><a href="/">← Uusi asiakkuus</a></p>
 <section class="card">
   <h1>Tehdyt varaukset</h1>
-  <p class="muted small">Ensikäynnin kautta tehdyt varaukset CRM:stä (<code>GET /crm/api/bookings?source=ensikaynti&amp;status=kaikki</code>).
+  <p class="muted small">Uusi asiakkuus -näkymästä tehdyt varaukset CRM:stä (<code>GET /crm/api/bookings?source=ensikaynti&amp;status=kaikki</code>).
     Voimassa {{ active }}, yhteensä {{ items | length }}. Avaa varaus, niin voit perua sen.</p>
   {% if items %}
   <ul class="blist">

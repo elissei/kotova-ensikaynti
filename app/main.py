@@ -36,7 +36,7 @@ async def lifespan(_app: FastAPI):
 
 
 # Rajapintakuvausta ei julkaista (CRM:n rajapinta on dokumentoitu README:ssä).
-app = FastAPI(title="Ensikäynnin kalenteri", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Vuorovarmuus", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.state.crm_transport = None
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, same_site="lax", max_age=60 * 60 * 8,
                    https_only=config.HTTPS_ONLY)

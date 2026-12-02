@@ -1,9 +1,9 @@
-# Ensikäynnin kalenteri (Kotova-demo)
+# Vuorovarmuus – Toistuvien siivouskäyntien suunnittelu (Kotova-demo)
 
 > **Lähtökohta:** Kotovan tilaussovellus näyttää jo ensimmäisen vapaan ajan ja siivoojan.
 > **Täydennys:** tämä demo näyttää, mitä samalle toistuvalle ajalle tapahtuu seuraavan 1–12 kk aikana: kattaako sama tekijä käynnit, missä kohdissa hän puuttuu ja miksi, ja kuka tuuraa. Sama tarkistus ennakoi aukot nykyisille asiakkaille.
 > **Poikkeus, esittelyn keskiö:** aika löytyy, mutta sama tekijä ei kata kaikkia tulevia käyntejä. Näkymä näyttää puuttuvat käynnit syineen ja ehdottaa tuuraajaa ennen kuin asiakkaalle luvataan jatkuva palvelu.
-> **Kokeile näin:** kirjaudu (`demo`), vaihda tarkistusjaksoksi 12 kk, napauta keltaista ruutua ke 8–11 ja katso, mitkä käynnit vakiotekijältä puuttuvat ja kuka ne tuuraa. Avaa sitten yläpalkista **Aukot**.
+> **Kokeile näin:** kirjaudu (`demo`), vaihda tarkistusjaksoksi 12 kk, napauta keltaista ruutua ke 8–11 ja katso, mitkä käynnit vakiotekijältä puuttuvat ja kuka ne tuuraa. Avaa sitten yläpalkista **Tulevat aukot**.
 > **Demo:** https://ensikaynti-demo.onrender.com (ilmaistaso: ensimmäinen avaus voi kestää noin minuutin) · **Koodi:** https://github.com/elissei/kotova-ensikaynti
 
 **Tiivistelmä.** Tilaussovellus näyttää jo ensimmäisen vapaan ajan ja siivoojan. Tämä demo näyttää, mitä samalle toistuvalle ajalle tapahtuu seuraavan 1–12 kk aikana: kattaako sama tekijä käynnit, missä kohdissa hän puuttuu ja miksi, ja kuka tuuraa. Jatkuvuus riippuu tekijän sopimuksen tiedoista: määräaikaisuudesta, alku- ja loppupäivästä, tuntitoiveesta tai sitoutuneesta työmäärästä, poissaoloista ja työympäristöstä. Sama tarkistus ennakoi nykyisille asiakkaille tulevat käynnit, joilta vakiotekijä puuttuu, ja ehdottaa tuuraajaa. Toiminto on tarkoitettu liitettäväksi tilaussovellukseen tai ERP:hen rajapinnan kautta (esim. `/api/jatkuvuus`). Käyttöliittymä on demonstraatio.
@@ -24,7 +24,7 @@ Toinen istunto tutki 2.12.2026 tilaa.kotova.fi:n julkista JavaScript-koodia. Nä
 - **Havaittu (koodista):** hakuikkuna on "Nopein vapaa aika" eli seuraavat 28 päivää, tai oma aikaväli, joka saa olla enintään 90 päivää.
 - **Käyttäjän havainto:** kotova.fi:n pääsivuilla on vain postinumero, puhelinnumero ja soittopyyntö.
 - **Päätelty:** varaaminen sinänsä on jo olemassa. Ei tiedetä, tarkistaako järjestelmä vakiotekijän jatkuvuuden pidemmälle: lomat, määräaikaiset sopimukset ja tekijän sopimukseen sitoutuneet tunnit.
-- **Tulkinnan raja:** 28 tai 90 päivän hakuväli voi koskea vain ensimmäisen käynnin löytämistä. Emme tiedä, miten taustajärjestelmä käsittelee jatkuvuuden. Demo on liitettävän jatkuvuustarkistuksen demonstraatio, ei todistettu puuttuva ominaisuus. Aukot-näkymä on perusteltu itsenäisesti päivittäisen työnjohdon välineenä.
+- **Tulkinnan raja:** 28 tai 90 päivän hakuväli voi koskea vain ensimmäisen käynnin löytämistä. Emme tiedä, miten taustajärjestelmä käsittelee jatkuvuuden. Demo on liitettävän jatkuvuustarkistuksen demonstraatio, ei todistettu puuttuva ominaisuus. Tulevat aukot -näkymä on perusteltu itsenäisesti päivittäisen työnjohdon välineenä.
 
 **Poikkeus on esittelyn keskiö.** Keltainen ruutu tarkoittaa, että aika löytyy, mutta sama tekijä ei kata kaikkia tulevia käyntejä. Järjestelmä näyttää puuttuvat käynnit syineen ja ehdottaa tuuraajaa ennen kuin asiakkaalle luvataan jatkuva palvelu. Varaukseen tallentuvat myös tuuraukset ja avoimiksi jäävät käynnit.
 
@@ -34,7 +34,7 @@ Havaittava toiminta: samasta näkymästä näkyvät sopivat tekijät paremmuusj�
 
 ## Ominaisuudet
 
-- **Viikkokalenteri ma–pe, aloitusajat tunnin välein.** Rivit ovat tasatuntisia aloituksia 8.00:sta alkaen niin pitkälle kuin valittu kesto ehtii ennen klo 17:ää (3 h: 8.00–14.00, 2 h: 8.00–15.00). Käynti sopii tekijälle, jos hän on vapaana koko keston ajan.
+- **Uusi asiakkuus: viikkokalenteri ma–pe, aloitusajat tunnin välein.** Rivit ovat tasatuntisia aloituksia 8.00:sta alkaen niin pitkälle kuin valittu kesto ehtii ennen klo 17:ää (3 h: 8.00–14.00, 2 h: 8.00–15.00). Käynti sopii tekijälle, jos hän on vapaana koko keston ajan.
 - **Palvelu.** Valikossa ovat Kotovan sivuston palveluista ne, jotka demossa voi varata toistuvina: säännöllinen kotisiivous (oletus), sosiaalipalvelusiivous ja toimistosiivous (ks. Rajaukset). Palvelu määrää taustalla työympäristön, eikä käyttäjä valitse sitä erikseen. Palvelu tallentuu varaukseen ja näkyy Tehdyt varaukset -sivulla ja varauksen tiedoissa.
 - **Soveltuvat tekijät.** Toimistosiivouksessa kalenteri, tekijäehdotukset ja tuuraajat huomioivat vain tekijät, joiden sopimukseen kuuluvat liike- ja toimitilat. Kotisiivouksessa vastaavasti vain ne, joiden sopimukseen kuuluvat kotitaloudet. Punainen ruutu kertoo, jos soveltuvia tekijöitä ei ole tai ne ovat varattuja.
 - **Liiketilan kohdekortti.** Toimistosiivouksen varauksessa kysytään neliöt ja vapaa viesti tekijälle. Ne näkyvät kohdekortissa, joka jaetaan myös tuuraajille.
@@ -42,8 +42,8 @@ Havaittava toiminta: samasta näkymästä näkyvät sopivat tekijät paremmuusj�
 - **Rytmi** on käyntien väli: viikoittain, joka 2. viikko (A- tai B-viikot) tai joka 4. viikko. Joka 4. viikko tarkoittaa noin 13 käyntiä vuodessa, ei 12.
 - **Varaus ja tuuraajat.** Osittain vapaalle ajalle ehdotetaan tuuraajaa, ja poikkeukset tallentuvat CRM:ään.
 - **Peruminen.** Tehdyt varaukset -sivulta voi perua varauksen vahvistusdialogin kautta.
-- **Aukkojen ennakointi nykyisille asiakkaille (`/aukot`, yläpalkissa).** Näkymä listaa voimassa olevat toistuvat varaukset, joiden vakiotekijä puuttuu tulevilla käynneillä valitun jakson aikana (4, 8 tai 12 viikkoa, oletus 8). Syy kerrotaan: loma tai muu poissaolo, päättyvä määräaikainen sopimus tai myöhemmin alkava työsuhde. Jokaiselle aukolle ehdotetaan tuuraaja samoilla kovilla ehdoilla kuin uudessa varauksessa. "Vahvista tuuraaja" kirjaa tuurauksen CRM:ään versiotarkistuksella ja idempotenssiavaimella, ja kohdekortti jaetaan tuuraajalle. Jos tuuraajaa ei löydy, käynnin voi kirjata avoimeksi tehtäväksi. Ehdotukset lasketaan yhdessä: samaa tuuraajaa ei ehdoteta kahteen samanaikaiseen käyntiin, eikä ehdotusten summa ylitä hänen viikkotuntitoivettaan. Jos jo vahvistetulle tuuraajalle tulee poissaolo, käynti palaa listalle. Kun vakiotekijän työsuhde päättyy, näkymä kertoo "Uusi vakiotekijä tarvitaan alkaen <pvm>"; väliaikaisen tuurauksen voi silti vahvistaa.
-  - **Toimintatapa:** Aukot-näkymä on seurannan väline, joka käydään läpi säännöllisesti, esimerkiksi päivittäin tai viikoittain. Ilmoituksia tai hälytyksiä ei ole.
+- **Tulevat aukot: aukkojen ennakointi nykyisille asiakkaille (`/aukot`, yläpalkissa).** Näkymä listaa voimassa olevat toistuvat varaukset, joiden vakiotekijä puuttuu tulevilla käynneillä valitun jakson aikana (4, 8 tai 12 viikkoa, oletus 8). Syy kerrotaan: loma tai muu poissaolo, päättyvä määräaikainen sopimus tai myöhemmin alkava työsuhde. Jokaiselle aukolle ehdotetaan tuuraaja samoilla kovilla ehdoilla kuin uudessa varauksessa. "Vahvista tuuraaja" kirjaa tuurauksen CRM:ään versiotarkistuksella ja idempotenssiavaimella, ja kohdekortti jaetaan tuuraajalle. Jos tuuraajaa ei löydy, käynnin voi kirjata avoimeksi tehtäväksi. Ehdotukset lasketaan yhdessä: samaa tuuraajaa ei ehdoteta kahteen samanaikaiseen käyntiin, eikä ehdotusten summa ylitä hänen viikkotuntitoivettaan. Jos jo vahvistetulle tuuraajalle tulee poissaolo, käynti palaa listalle. Kun vakiotekijän työsuhde päättyy, näkymä kertoo "Uusi vakiotekijä tarvitaan alkaen <pvm>"; väliaikaisen tuurauksen voi silti vahvistaa.
+  - **Toimintatapa:** Tulevat aukot -näkymä on seurannan väline, joka käydään läpi säännöllisesti, esimerkiksi päivittäin tai viikoittain. Ilmoituksia tai hälytyksiä ei ole.
 - **Jatkuvuustarkistus rajapintana (`GET /api/jatkuvuus`).** Sama tarkistus ilman käyttöliittymää: parametrit `alue`, `paiva` (ensimmäinen käynti), `aloitus` (esim. `8:00`), `kesto` (min), `vali` (käyntiväli viikkoina 1, 2 tai 4), `jakso` (kk) sekä valinnaiset `palvelu`, `ikkunat` ja `lemmikit`. Vastaus kertoo jokaiselle soveltuvalle tekijälle kattavuuden, puuttuvat viikot syineen, tuuraajaehdotuksen ja mahdollisen myöhemmän törmäyksen. Logiikka on sama kuin kalenterin ruudussa.
 - **Opastus.** Ensimmäisellä käyntikerralla avautuu lyhyt viiden vaiheen opastus (Seuraava, Edellinen, Ohita), joka korostaa kohdan, jota vaihe koskee. Ohitus muistetaan selaimeen, ja opastuksen saa uudelleen yläpalkin ?-painikkeesta.
 
@@ -66,15 +66,15 @@ Nämä ovat demon valintoja, jotka tarkistettaisiin oikeiden käyttäjien kanssa
 
 Polku johtaa poikkeukseen: aika löytyy, mutta vakiotekijä ei ehdi kaikille käynneille (vaiheet 2–4). Vaihe 7 näyttää saman nykyisille asiakkaille.
 
-1. Kirjaudu tunnuksella `demo`. Salasana annetaan erikseen. Opastus avautuu ensimmäisellä kerralla: käy se läpi tai paina Ohita. Oletusvalinnat ovat valmiiksi Itä-Helsinki, säännöllinen kotisiivous, joka 2. viikko, 3 h ja tarkistusjakso 3 kk.
+1. Kirjaudu tunnuksella `demo`. Salasana annetaan erikseen. Näkymä **Uusi asiakkuus** avautuu, ja opastus avautuu ensimmäisellä kerralla: käy se läpi tai paina Ohita. Oletusvalinnat ovat valmiiksi Itä-Helsinki, säännöllinen kotisiivous, joka 2. viikko, 3 h ja tarkistusjakso 3 kk.
 2. Vaihda tarkistusjaksoksi **12 kk**. Vihreitä ruutuja on vähemmän ja keltaisia enemmän, koska kesälomat ja määräaikaisten sopimusten päättymiset osuvat jaksolle.
 3. Napauta keltaista ruutua **ke 8–11**. Aika löytyy, mutta kukaan ei kata kaikkia 26 käyntiä. Paras tekijä Sari Laaksonen kattaa 24/26. Hän on kesälomalla kahdella käyntiviikolla, ja haku näyttää nämä puuttuvat käynnit ja ehdottaa niille tuuraajan ennen kuin mitään luvataan. Viikkonauha näyttää jokaisen käyntiviikon. Sininen viikko tarkoittaa tuuraajaa.
 4. Valitse Sari, täytä asiakkaan nimi ja kohdekortti ja varaa. Varaukseen tallentuvat myös tuuraukset. Varaus jatkuu toistaiseksi, ja viesti kertoo, mihin asti saatavuus on tarkistettu. Ruudun luku pienenee (3 → 2) ja ruutu välähtää. Linkki "Näytä varaus CRM:ssä" näyttää varauksen sellaisena kuin CRM-rajapinta sen palauttaa. Kohdekortti on jaettu myös tuuraajalle.
 5. Napauta punaista ruutua **pe 14–17**. Näet syyn ("soveltuvat tekijät varattu"), tekijäkohtaiset syyt ja painikkeen lähimpään vihreään vaihtoehtoon.
 6. Avaa yläpalkista **Tehdyt varaukset**, valitse äsken tehty varaus ja paina **Peru varaus**: vahvistusdialogi näyttää asiakkaan, tekijän, ajan ja rytmin, ja perumisen jälkeen ke 8–11 -ruudun luku palaa (2 → 3).
-7. Avaa yläpalkista **Aukot**. Lähiviikkojen esimerkit: Outi Räsäsen lomaviikko ja Heidi Karjalaisen päättyvä määräaikainen sopimus. Valitse käynti, jolle on ehdotettu tuuraaja, ja paina **Vahvista tuuraaja**. Käynti poistuu listalta, ja tuuraaja näkyy varauksen tiedoissa ja kohdekortin jakolistassa. 12 viikon jaksolla näkyvät myös hiihtolomat.
+7. Avaa yläpalkista **Tulevat aukot**. Lähiviikkojen esimerkit: Outi Räsäsen lomaviikko ja Heidi Karjalaisen päättyvä määräaikainen sopimus. Valitse käynti, jolle on ehdotettu tuuraaja, ja paina **Vahvista tuuraaja**. Käynti poistuu listalta, ja tuuraaja näkyy varauksen tiedoissa ja kohdekortin jakolistassa. 12 viikon jaksolla näkyvät myös hiihtolomat.
 
-**Esittelyohje.** Näytä Aukot-näkymästä yksi onnistuva tuuraus ja yksi ratkaisematta jäävä käynti, joka kirjataan avoimeksi tehtäväksi. Älä esitä ehdotusten määrää (esim. 7/20) onnistumisprosenttina: se riippuu keksitystä datasta, jossa kalenterit ovat 60–95 % täynnä.
+**Esittelyohje.** Näytä Tulevat aukot -näkymästä yksi onnistuva tuuraus ja yksi ratkaisematta jäävä käynti, joka kirjataan avoimeksi tehtäväksi. Älä esitä ehdotusten määrää (esim. 7/20) onnistumisprosenttina: se riippuu keksitystä datasta, jossa kalenterit ovat 60–95 % täynnä.
 
 Lisäksi kannattaa kokeilla:
 
@@ -191,7 +191,7 @@ Komponentti saa työkalenterin tiedot aina ajantasaisina rajapinnan kautta. Sill
 - **Punaisen ruudun syy** päätellään järjestyksessä: kukaan ei ylety alueelle → kenenkään sopimukseen ei kuulu palvelun työympäristö → taito tai allergia → työaika → yleisin viikkokohtainen este (varattu, sopimus, poissa). Jos palvelu rajaa tekijöitä työympäristön mukaan, syy kertoo, että soveltuvat tekijät ovat varattuja, ja tekijäkohtaiset syyt listataan vain soveltuville. Lisäksi näytetään lähin vihreä ruutu. Etäisyys lasketaan riveinä, ja päivän vaihto vastaa kahta riviä.
 - **Matka** lasketaan linnuntiestä, kertoimesta 1,25 ja kulkutavasta. Enimmäismatka on 35 min.
 - **Versiotarkistus ja päällekkäisyystarkistus lukon sijaan.** Varauslukko rajattiin pois. Versio paljastaa, että tekijän tiedot (varaukset, poissaolot, työsuhde) ovat muuttuneet haun jälkeen. Päällekkäisyystarkistus estää tuplavarauksen silloinkin, kun muutos on tullut kanavasta, joka ei kasvata versiota. Haku, CRM ja esimerkkidata käyttävät samaa aikavälien päällekkäisyyssääntöä (`config.overlaps`). Testi `test_two_simultaneous_posts_only_one_wins` varmistaa, että kahdesta samanaikaisesta varauksesta vain toinen menee läpi.
-- **Osittain katetun paikan varaus tallentaa poikkeukset.** CRM:ään tallentuvat vakiotekijän puuttuvat käynnit syineen, tuuraajat, avoimiksi jäävät käynnit ja käyttäjän vahvistukset sekä vakiotekijän työsuhteen alku- ja päättymispäivä varaushetkellä. Varaus jatkuu, vaikka vakiotekijän sopimus päättyisi. Tarkistusjakson sisällä sen jälkeiset käynnit tallentuvat avoimiksi tehtäviksi, ja jakson jälkeiset näkyvät aikanaan Aukot-näkymässä.
+- **Osittain katetun paikan varaus tallentaa poikkeukset.** CRM:ään tallentuvat vakiotekijän puuttuvat käynnit syineen, tuuraajat, avoimiksi jäävät käynnit ja käyttäjän vahvistukset sekä vakiotekijän työsuhteen alku- ja päättymispäivä varaushetkellä. Varaus jatkuu, vaikka vakiotekijän sopimus päättyisi. Tarkistusjakson sisällä sen jälkeiset käynnit tallentuvat avoimiksi tehtäviksi, ja jakson jälkeiset näkyvät aikanaan Tulevat aukot -näkymässä.
 - **Varaus jatkuu toistaiseksi, päällekkäisyys tarkistetaan ilman ylärajaa.** Edellisellä kierroksella varaukselle kirjattiin päättymispäivä (jakson viimeinen käynti), jotta päällekkäisyys voitiin tarkistaa rajatulta ajalta. Arvion jälkeen ratkaisu korvattiin: toistuva asiakkuus jatkuu toistaiseksi, joten myös tarkistuksen pitää. Kahden sarjan törmäys lasketaan pariteetilla ja lcm:llä, ja poikkeukset (tuuraukset, avoimet käynnit) käydään läpi viimeiseen poikkeukseen asti ja yksi jakso yli. Käyttöliittymä erottaa "varaus jatkuu toistaiseksi" ja "saatavuus tarkistettu valitulle jaksolle". Haku lataa myös jakson jälkeen alkavat varaukset ja jättää pois tekijän, jonka varaus törmäisi niihin, joten käyttäjä ei jää 409-silmukkaan.
 - **Avoin käynti ei kuluta vakiotekijän aikaa.** Jos vakiotekijä ei pääse käynnille, se kirjataan aukoksi (tuuraaja tai avoin tehtävä). Hakulogiikka ja CRM:n päällekkäisyystarkistus eivät laske aukkopäivää vakiotekijän työksi, joten vapautunut aika voidaan tarjota muille.
 - **Ei salasanaoletusta.** Jos `DEMO_PASSWORD` puuttuu, prosessi arpoo kertakäyttöisen salasanan ja kirjoittaa sen lokiin (paikallinen kehitys). `SECRET_KEY` ja `CRM_API_TOKEN` arvotaan samoin, jos niitä ei ole asetettu.
@@ -267,7 +267,7 @@ Kaikki testit menevät läpi. Testitiedostot:
 - `test_kokeilupolku.py`: kokeilupolun vaiheet 1–7 kuudella eri päivällä.
 - `test_architecture.py`: komponentti ei tuo CRM:n sisäisiä moduuleja.
 
-Lisäksi kokeilupolku, opastus ja toimistosiivouksen varaus ja Aukot-näkymä on käyty läpi selaimessa 375 px:n mobiilileveydellä ja työpöytäleveydellä.
+Lisäksi kokeilupolku, opastus ja toimistosiivouksen varaus ja Tulevat aukot -näkymä on käyty läpi selaimessa 375 px:n mobiilileveydellä ja työpöytäleveydellä.
 
 ## Julkaisu (Render)
 
@@ -279,9 +279,9 @@ Lisäksi kokeilupolku, opastus ja toimistosiivouksen varaus ja Aukot-näkymä on
 - **Aloitukset vain tasatunnein.** Oikeasti asiakas voisi haluta myös esimerkiksi varttia vaille tai yli -aikoja. Demossa riittää kerran tunnissa. CRM-rajapinta hyväksyy jo 15 minuutin välein alkavat käynnit, mutta kalenteri ei tarjoa niitä.
 - **Siirtymää käyntien välillä ei mallinneta.** Käynnit voivat olla peräkkäin (esim. 8–11 ja 11–13) ilman matka-aikaa, ja matka arvioidaan vain kotoa asiakkaalle.
 - **Kertaluonteisia palveluita ei voi varata** (kertasiivous, muuttosiivous, ikkunanpesu). Ne eivät ole valikossa.
-- **Saatavuus arvioidaan viikko viikolta vain tarkistusjaksolta.** Jakson jälkeen haku tarkistaa vain törmäykset muihin toistuviin varauksiin. Myöhemmät lomat ja sopimusten loput näkyvät vasta Aukot-näkymässä.
+- **Saatavuus arvioidaan viikko viikolta vain tarkistusjaksolta.** Jakson jälkeen haku tarkistaa vain törmäykset muihin toistuviin varauksiin. Myöhemmät lomat ja sopimusten loput näkyvät vasta Tulevat aukot -näkymässä.
 - **Tuntikuormaa ei tarkisteta tarkistusjakson jälkeen.** Ajallinen päällekkäisyys estetään ilman ylärajaa, mutta myöhempi viikkotuntitoiveen ylitys on mahdollinen.
-- **Aukot-näkymä ehdottaa tuurausta käynti kerrallaan.** Vakiotekijän pysyvää vaihtoa (esim. kun määräaikainen sopimus päättyy) ei ehdoteta, eikä tuuraajaa voi valita käsin.
+- **Tulevat aukot -näkymä ehdottaa tuurausta käynti kerrallaan.** Vakiotekijän pysyvää vaihtoa (esim. kun määräaikainen sopimus päättyy) ei ehdoteta, eikä tuuraajaa voi valita käsin.
 - **Työympäristö on yksi kenttä per tekijä.** Esimerkiksi liiketilojen kokoa, kulkuoikeuksia tai turvallisuusselvityksiä ei mallinneta.
 - **Kesälomien päivämäärät ovat kiinteitä** (seuraava kesä). Kokeilupolku on mitoitettu talvelle 2026–27. Huhtikuusta alkaen 3 kk:n näkymään osuisi kesälomia, ja polun ensimmäinen ruutu ei olisi enää vihreä.
 - **Tuuraajaa ei voi vaihtaa käsin.** Käyttäjä voi vain jättää ehdotetut tuuraajat pois.

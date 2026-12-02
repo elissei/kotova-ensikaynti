@@ -1,11 +1,11 @@
-// Ensikäytön opastus: vaiheittainen ikkuna, joka korostaa kohdan, jota vaihe koskee.
+// Vuorovarmuus, ensikäytön opastus: vaiheittainen ikkuna, joka korostaa kohdan, jota vaihe koskee.
 // Näytetään automaattisesti ensimmäisellä käyntikerralla. Ohitus tai läpikäynti muistetaan
 // selaimen localStorageen; jos muisti ei ole käytössä, sivu toimii silti. ?-painike avaa opastuksen uudelleen.
 (function () {
   "use strict";
   const KEY = "ensikaynti-opastus";
   const STEPS = [
-    { title: "Valitse palvelu ja kesto",
+    { title: "Uusi asiakkuus: valitse palvelu ja kesto",
       text: "Palvelu määrää, ketkä tekijät soveltuvat (esim. toimistosiivous vain liiketiloihin sopivat).",
       targets: ["#palvelu-wrap", "#kesto-wrap"] },
     { title: "Valitse rytmi ja jakso",
@@ -18,8 +18,8 @@
     { title: "Katso puutteet ja varaa",
       text: "Tähän tulevat sopivat tekijät, puuttuvat käynnit syineen ja tuuraajat. Varaus tallentuu CRM:ään.",
       targets: ["#detail"] },
-    { title: "Varaukset ja aukot",
-      text: "Tehdyt varaukset -sivulla voit perua varauksen. Aukot näyttää nykyisten asiakkaiden tulevat käynnit, " +
+    { title: "Tehdyt varaukset ja tulevat aukot",
+      text: "Tehdyt varaukset -sivulla voit perua varauksen. Tulevat aukot näyttää nykyisten asiakkaiden käynnit, " +
             "joilta vakiotekijä puuttuu. Opastuksen saat uudelleen ?-painikkeesta.",
       targets: ["#nav-varaukset", "#nav-aukot"] },
   ];

@@ -263,7 +263,7 @@ async def api_confirm_gap(request: Request):
     reason_code, reason = (item.reason_code, item.reason) if item else ("poissa", "")
     if item is None and key is None:
         return _bad("Käynti ei ole enää aukko. Lataa sivu uudelleen.")
-    changed = ("Tilanne muuttui, joten kirjausta ei tehty: {}. Aukot ja ehdotukset haettiin uudelleen.")
+    changed = ("Tilanne muuttui, joten kirjausta ei tehty: {}. Tulevat aukot ja ehdotukset haettiin uudelleen.")
     if item is not None and sub is not None:
         # Tuuraajan kovat ehdot tuoreella datalla (sama kuin ehdotuksessa).
         cleaners = {c.id: c for c in snap.cleaners}
@@ -289,7 +289,7 @@ async def api_confirm_gap(request: Request):
     try:
         res = await crm(request).record_gap(bid, payload)
     except CrmConflict:
-        msg = "Varaus tai tuuraajan kalenteri muuttui, joten kirjausta ei tehty. Aukot haettiin uudelleen."
+        msg = "Varaus tai tuuraajan kalenteri muuttui, joten kirjausta ei tehty. Tulevat aukot haettiin uudelleen."
         request.session["flash"] = msg
         return JSONResponse({"error": msg, "conflict": True}, status_code=409)
     except CrmError as e:

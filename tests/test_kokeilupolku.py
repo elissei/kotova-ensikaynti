@@ -35,6 +35,9 @@ def test_trail(offset):
             # 1. kirjautuminen ja Itä-Helsinki, 2 krt/kk, 3 kk
             login(c)
             tok = page_csrf(c)
+            home = c.get("/").text                                   # nimi ja näkymien nimet yläpalkissa
+            assert "<title>Uusi asiakkuus · Vuorovarmuus</title>" in home and "Vuorovarmuus" in home
+            assert "Uusi asiakkuus" in home and "Tehdyt varaukset" in home and "Tulevat aukot" in home
             g3 = cells(c, Q3)
             st3 = [x["status"] for x in g3.values()]
             assert st3.count("green") >= 8 and "red" in st3
@@ -83,6 +86,7 @@ def test_trail(offset):
 
             # 7. aukot nykyisissä varauksissa: lähiviikkojen loma ja päättyvä sopimus, tuuraajan vahvistus
             page = c.get("/aukot").text
+            assert "<h1>Tulevat aukot</h1>" in page and "<title>Tulevat aukot · Vuorovarmuus</title>" in page
             assert "poissaolo: loma" in page and "määräaikainen sopimus päättyy" in page
             m = re.search(r'data-booking="(\d+)" data-version="(\d+)"\s+data-date="([^"]+)" '
                           r'data-cleaner="(\d+)" data-cleaner-version="(\d+)"', page)

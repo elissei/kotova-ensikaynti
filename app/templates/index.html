@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Aikapaikat{% endblock %}
+{% block title %}Uusi asiakkuus{% endblock %}
 {% block mainclass %}app{% endblock %}
 {% block navextra %}<button type="button" class="helpbtn" id="tour-open" aria-label="Avaa opastus" title="Opastus">?</button>{% endblock %}
 {% block content %}
+<h1 class="pagetitle">Uusi asiakkuus</h1>
 <div class="layout">
   <section class="left">
     <form id="q" class="card controls" onsubmit="return false">
@@ -79,5 +80,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="/static/app.js?v=12"></script>
-<script src="/static/tour.js?v=4"></script>
+<script src="/static/tour.js?v=5"></script>
 {% endblock %}

@@ -3,7 +3,7 @@
 {% block mainclass %}narrow wide{% endblock %}
 {% block content %}
 <p class="backlinks"><a href="/" onclick="if (history.length > 1) { history.back(); return false; }">← Takaisin</a>
-  <a href="/">Kalenteri</a> <a href="/varaukset">Tehdyt varaukset</a></p>
+  <a href="/">Uusi asiakkuus</a> <a href="/varaukset">Tehdyt varaukset</a> <a href="/aukot">Tulevat aukot</a></p>
 <section class="card">
   <h1>Varaus #{{ b.id }} CRM:ssä {% if b.status == "peruttu" %}<span class="badge cancelled">Peruttu</span>{% endif %}</h1>
   <p class="muted small">Tiedot on haettu CRM-rajapinnasta <code>GET /crm/api/bookings/{{ b.id }}</code> komponentin adapterin kautta.</p>
