@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS cleaners (
     skills TEXT NOT NULL DEFAULT '', pet_allergy INTEGER NOT NULL DEFAULT 0,
     employment TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT,
     work_time TEXT NOT NULL, weekly_hours REAL NOT NULL, workdays TEXT NOT NULL,
-    day_start INTEGER NOT NULL, day_end INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+    day_start INTEGER NOT NULL, day_end INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+    work_env TEXT NOT NULL DEFAULT 'koti');      -- sopimuksen työympäristöt: koti, liike tai koti,liike
 CREATE TABLE IF NOT EXISTS absences (
     id INTEGER PRIMARY KEY, cleaner_id INTEGER NOT NULL REFERENCES cleaners(id),
     start_date TEXT NOT NULL, end_date TEXT NOT NULL, kind TEXT NOT NULL);
@@ -25,12 +26,15 @@ CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, area TEXT NOT NULL, address TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '', pets INTEGER NOT NULL DEFAULT 0, windows INTEGER NOT NULL DEFAULT 0,
     card_goals TEXT NOT NULL DEFAULT '', card_specifics TEXT NOT NULL DEFAULT '',
-    card_dont TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, source TEXT NOT NULL);
+    card_dont TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, source TEXT NOT NULL,
+    card_area_m2 INTEGER,                        -- liiketilan neliöt
+    card_message TEXT NOT NULL DEFAULT '');      -- vapaa viesti tekijälle
 CREATE TABLE IF NOT EXISTS bookings (
     id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
     cleaner_id INTEGER NOT NULL REFERENCES cleaners(id), weekday INTEGER NOT NULL,
     start_min INTEGER NOT NULL,                  -- aloitus minuutteina keskiyöstä (esim. 480 = 8.00)
     duration_min INTEGER NOT NULL, step_weeks INTEGER NOT NULL, first_date TEXT NOT NULL, end_date TEXT,
+    service TEXT NOT NULL DEFAULT 'kotisiivous', -- config.SERVICES
     created_at TEXT NOT NULL, source TEXT NOT NULL,
     idempotency_key TEXT UNIQUE,                 -- sama avain → sama varaus (uudelleenyritys)
     main_start TEXT, main_contract_end TEXT,     -- vakiotekijän työsuhde varaushetkellä
@@ -67,7 +71,7 @@ CREATE INDEX IF NOT EXISTS ix_subs_booking ON substitutions(booking_id);
 
 # Tietomallin versio (PRAGMA user_version). Jos kanta on luotu vanhemmalla versiolla, se luodaan
 # alusta ja demodata uudelleen (vain demo: ei migraatioita, Render luo datan joka käynnistyksellä).
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 TABLES = ("substitutions", "booking_gaps", "bookings", "customers", "absences", "cleaners", "meta")
 
 SCHEMA_AFTER = """

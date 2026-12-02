@@ -180,3 +180,7 @@ dialog.confirm h2 { margin-top: 0; font-size: 18px; }
   .brand small, .logout .who { display: none; }
   .facts { grid-template-columns: 90px 1fr; }
 }
+
+/* palvelu: liiketilan viesti tekijälle rivinvaihtoineen */
+.pre { white-space: pre-wrap; }
+[hidden] { display: none !important; }

@@ -60,6 +60,7 @@ def _cleaner_json(r: sqlite3.Row) -> dict:
         "travel_mode": r["travel_mode"],
         "skills": [s for s in r["skills"].split(",") if s],
         "pet_allergy": bool(r["pet_allergy"]),
+        "work_environments": [e for e in r["work_env"].split(",") if e],
         "employment": {"type": r["employment"], "start": r["start_date"], "end": r["end_date"]},
         "work_time": {
             "type": r["work_time"],
@@ -140,6 +141,8 @@ def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
         "end": _hm(r["start_min"] + r["duration_min"]),
         "duration_min": r["duration_min"],
         "step_weeks": r["step_weeks"],
+        "service": r["service"],
+        "service_label": config.SERVICES.get(r["service"], {}).get("label", r["service"]),
         "first_date": r["first_date"],
         "end_date": r["end_date"],
         "source": r["source"],
@@ -159,7 +162,7 @@ def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
                            "phone": c["phone"], "pets": bool(c["pets"]), "windows": bool(c["windows"])}
         shared = [main["name"]] + sorted({s["cleaner_name"] for s in out["substitutions"]})
         out["site_card"] = {"goals": c["card_goals"], "specifics": c["card_specifics"], "dont": c["card_dont"],
-                            "shared_with": shared}
+                            "area_m2": c["card_area_m2"], "message": c["card_message"], "shared_with": shared}
         out["main_employment"] = {"start": r["main_start"], "contract_end": r["main_contract_end"]}
         out["acknowledged"] = {"late_start": bool(r["ack_start"]), "contract_end": bool(r["ack_contract"]),
                                "uncovered_visits": bool(r["ack_uncovered"])}
@@ -232,6 +235,8 @@ class SiteCardIn(BaseModel):
     goals: str = Field("", max_length=1000)
     specifics: str = Field("", max_length=1000)
     dont: str = Field("", max_length=1000)
+    area_m2: int | None = Field(None, ge=1, le=config.MAX_AREA_M2)   # liike- ja toimitilat
+    message: str = Field("", max_length=1000)                       # vapaa viesti tekijälle
 
 
 class SubstitutionIn(BaseModel):
@@ -247,6 +252,7 @@ class GapIn(BaseModel):
 
 class BookingIn(BaseModel):
     customer: CustomerIn
+    service: str = config.DEFAULT_SERVICE
     site_card: SiteCardIn = SiteCardIn()
     cleaner_id: int
     weekday: int = Field(ge=0, le=4)
@@ -328,6 +334,13 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
         raise HTTPException(422, "Aloitusajan pitää olla 15 minuutin välein ja käynnin saman päivän aikana")
     if body.customer.area not in config.AREAS:
         raise HTTPException(422, "Tuntematon alue")
+    service = config.SERVICES.get(body.service)
+    if service is None:
+        raise HTTPException(422, "Tuntematon palvelu")
+    if not service["recurring"]:
+        raise HTTPException(422, f"{service['label']} on kertaluonteinen palvelu, eikä sitä voi varata toistuvana")
+    if service["env"] == "liike" and body.site_card.area_m2 is None:
+        raise HTTPException(422, "Liike- tai toimitilan neliöt puuttuvat")
     involved = {body.cleaner_id} | {s.cleaner_id for s in body.substitutions}
     missing = [i for i in involved if str(i) not in body.expected_versions]
     if missing:
@@ -342,11 +355,16 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
                 return JSONResponse(status_code=200, content={
                     "booking_id": prev["id"], "customer_id": prev["customer_id"], "replayed": True})
         marks = ",".join("?" * len(involved))
-        rows = conn.execute(f"SELECT id, name, version, start_date, end_date FROM cleaners WHERE id IN ({marks})",
-                            list(involved)).fetchall()
+        rows = conn.execute(f"SELECT id, name, version, start_date, end_date, work_env FROM cleaners"
+                            f" WHERE id IN ({marks})", list(involved)).fetchall()
         if len(rows) != len(involved):
             conn.execute("ROLLBACK")
             raise HTTPException(422, "Tuntematon tekijä")
+        wrong_env = [r["name"] for r in rows if service["env"] not in r["work_env"].split(",")]
+        if wrong_env:
+            conn.execute("ROLLBACK")
+            raise HTTPException(422, f"Sopimukseen ei kuulu {config.ENVIRONMENTS[service['env']]}: "
+                                     f"{', '.join(sorted(wrong_env))}")
         names = {r["id"]: r["name"] for r in rows}
         conflicts = [{"cleaner_id": r["id"], "name": r["name"], "expected": body.expected_versions[str(r["id"])],
                       "current": r["version"]}
@@ -385,17 +403,18 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
         c, sc = body.customer, body.site_card
         cust = conn.execute(
             "INSERT INTO customers (name, area, address, phone, pets, windows, card_goals, card_specifics,"
-            " card_dont, created_at, source) VALUES (?,?,?,?,?,?,?,?,?,?,'ensikaynti')",
+            " card_dont, card_area_m2, card_message, created_at, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ensikaynti')",
             (c.name.strip(), c.area, c.address.strip(), c.phone.strip(), int(c.pets), int(c.windows),
-             sc.goals.strip(), sc.specifics.strip(), sc.dont.strip(), now)).lastrowid
+             sc.goals.strip(), sc.specifics.strip(), sc.dont.strip(), sc.area_m2, sc.message.strip(),
+             now)).lastrowid
         bid = conn.execute(
             "INSERT INTO bookings (customer_id, cleaner_id, weekday, start_min, duration_min, step_weeks, first_date,"
             " end_date, created_at, source, idempotency_key, main_start, main_contract_end, ack_start,"
-            " ack_contract, ack_uncovered) VALUES (?,?,?,?,?,?,?,NULL,?,'ensikaynti',?,?,?,?,?,?)",
+            " ack_contract, ack_uncovered, service) VALUES (?,?,?,?,?,?,?,NULL,?,'ensikaynti',?,?,?,?,?,?,?)",
             (cust, body.cleaner_id, body.weekday, body.start_min, body.duration_min, body.step_weeks,
              body.first_date.isoformat(), now, body.idempotency_key, main["start_date"], main["end_date"],
              int(body.acknowledge_start), int(body.acknowledge_contract),
-             int(body.acknowledge_uncovered))).lastrowid
+             int(body.acknowledge_uncovered), body.service)).lastrowid
         for d, cid in sub_by_date.items():
             conn.execute("INSERT INTO substitutions (booking_id, visit_date, cleaner_id) VALUES (?,?,?)",
                          (bid, d.isoformat(), cid))

@@ -21,6 +21,7 @@ from .domain import Absence, Booking, Cleaner, Query
 # Syykoodit ja niiden tekstit
 REASON_TEXT = {
     "matka": "liian pitkä matka kotoa",
+    "ymparisto": "työympäristö ei kuulu sopimukseen",
     "taito": "ei ikkunanpesua",
     "allergia": "eläinallergia",
     "paiva": "ei työpäivä",
@@ -116,6 +117,8 @@ def static_check(c: Cleaner, q: Query, weekday: int, start: int) -> tuple[str | 
     minutes = travel_minutes(c.home_area, q.area, c.travel_mode)
     if minutes > config.MAX_TRAVEL_MIN:
         return "matka", km, minutes
+    if q.environment not in c.environments:
+        return "ymparisto", km, minutes
     if q.windows and "ikkunat" not in c.skills:
         return "taito", km, minutes
     if q.pets and c.pet_allergy:
@@ -280,11 +283,15 @@ def _red_reason(evals: list[CandidateEval], q: Query) -> tuple[str, list[str]]:
     if not in_range:
         return "alueella ei tekijöitä", ["Kenenkään kotoa ei ole alle "
                                          f"{config.MAX_TRAVEL_MIN} min matkaa tälle alueelle."]
-    skill_ok = [e for e in in_range if e.static_reason not in ("taito", "allergia")]
+    env = config.ENVIRONMENTS[q.environment]
+    suitable = [e for e in in_range if e.static_reason != "ymparisto"]
+    if not suitable:
+        return "ei soveltuvia tekijöitä", [f"Alueen tekijöiden sopimukseen ei kuulu {env}."]
+    skill_ok = [e for e in suitable if e.static_reason not in ("taito", "allergia")]
     if not skill_ok:
         # Tarkistetaan ehdot erikseen: static_check kertoo vain ensimmäisen esteen.
-        has_skill = [e for e in in_range if "ikkunat" in e.cleaner.skills]
-        no_allergy = [e for e in in_range if not e.cleaner.pet_allergy]
+        has_skill = [e for e in suitable if "ikkunat" in e.cleaner.skills]
+        no_allergy = [e for e in suitable if not e.cleaner.pet_allergy]
         if q.windows and q.pets and has_skill and no_allergy:
             return "ei ikkunanpesijää ilman eläinallergiaa", [
                 "Alueen ikkunanpesijöillä on eläinallergia, ja allergiattomilta puuttuu ikkunanpesu."]
@@ -296,7 +303,9 @@ def _red_reason(evals: list[CandidateEval], q: Query) -> tuple[str, list[str]]:
         return "ei työaikaa", ["Alueen tekijät eivät tee töitä tähän aikaan "
                                "(työpäivät tai pelkät aamupäivät)."]
     groups = Counter()
-    lines = []
+    # Kun palvelu rajaa tekijöitä työympäristön mukaan, kerrotaan, että juuri soveltuvat ovat varattuja.
+    filtered = len(suitable) < len(in_range)
+    lines = ([f"Sopimukseen kuuluu {env}: {len(suitable)} alueen tekijää, kaikki estyneitä."] if filtered else [])
     for e in sorted(eligible, key=lambda e: -e.covered):
         r = e.dominant_reason or "varattu"
         groups[{"sopimus": "sopimus", "ei_aloittanut": "aloitus", "tunnit": "varattu"}.get(r, r)] += 1
@@ -306,8 +315,9 @@ def _red_reason(evals: list[CandidateEval], q: Query) -> tuple[str, list[str]]:
             text = first.detail
         lines.append(f"{e.cleaner.name}: {e.covered}/{e.total} käyntiä – {text}")
     top = groups.most_common(1)[0][0]
-    short = {"varattu": "kaikki varattu", "sopimus": "määräaikaiset päättyvät",
-             "aloitus": "uusi tekijä ei vielä aloittanut", "poissa": "poissaoloja"}.get(top, "kaikki varattu")
+    busy = "soveltuvat tekijät varattu" if filtered else "kaikki varattu"
+    short = {"varattu": busy, "sopimus": "määräaikaiset päättyvät",
+             "aloitus": "uusi tekijä ei vielä aloittanut", "poissa": "poissaoloja"}.get(top, busy)
     return short, lines
 
 

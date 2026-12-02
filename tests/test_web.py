@@ -1,4 +1,5 @@
 """Komponentin web-puoli: kirjautuminen, JSON-reitit ja varaus CRM:n kautta."""
+import itertools
 import re
 from pathlib import Path
 
@@ -103,18 +104,20 @@ def test_ineligible_cleaner_is_rejected(client):
 def test_contract_end_needs_acknowledgement(client):
     login(client)
     tok = page_csrf(client)
-    for janne in ("3", "6"):
-        q = {**Q, "janne": janne}
+    # Määräaikaisia on sekä kotisiivouksessa että toimistosiivouksessa; haetaan ensimmäinen.
+    services = (("toimistosiivous", {"site_card": {"area_m2": 200}}), ("kotisiivous", {}))
+    for (palvelu, card), janne in itertools.product(services, ("3", "6")):
+        q = {**Q, "janne": janne, "palvelu": palvelu}
         for wd in range(5):
             for st in config.start_rows(180):
-                cell = _cell(client, wd, st, janne=janne)
+                cell = _cell(client, wd, st, janne=janne, palvelu=palvelu)
                 cand = next((c for c in cell["candidates"] if c["contract_gap_reason"] == "sopimus"), None)
                 if cand:
                     assert "päättyy" in cand["contract_warning"]
-                    r = _book(client, tok, cell, cand, query=q, acknowledge_uncovered=True)
+                    r = _book(client, tok, cell, cand, query=q, acknowledge_uncovered=True, **card)
                     assert r.status_code == 422 and "Määräaikainen" in r.json()["error"]
                     r = _book(client, tok, cell, cand, query=q, acknowledge_contract=True,
-                              acknowledge_uncovered=True)
+                              acknowledge_uncovered=True, **card)
                     assert r.status_code == 200, r.text
                     crm = client.get(f"/crm/api/bookings/{r.json()['booking_id']}", headers=AUTH).json()
                     assert crm["acknowledged"]["contract_end"] and crm["main_employment"]["contract_end"]

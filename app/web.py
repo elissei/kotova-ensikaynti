@@ -135,7 +135,9 @@ def index(request: Request):
         areas.setdefault(city, []).append((key, label))
     opts = {"areas": areas, "default_area": config.DEFAULT_AREA, "horizons": list(config.HORIZONS),
             "default_horizon": config.DEFAULT_HORIZON, "rhythms": [1, 2, 4], "default_rhythm": config.DEFAULT_RHYTHM,
-            "durations": config.DURATIONS, "default_duration": config.DEFAULT_DURATION}
+            "durations": config.DURATIONS, "default_duration": config.DEFAULT_DURATION,
+            "services": [(k, v["label"], v["recurring"], v["env"]) for k, v in config.SERVICES.items()],
+            "default_service": config.DEFAULT_SERVICE}
     return render(request, "index.html", opts=opts)
 
 
@@ -154,7 +156,13 @@ async def booking_page(request: Request, booking_id: int):
     return render(request, "booking.html", b=b, raw=json.dumps(b, ensure_ascii=False, indent=2),
                   when=f"{slot}, {rhythm}, ensimmäinen käynti {first_text}", slot=slot, rhythm=rhythm,
                   first_text=first_text, cancelled_at=fi_timestamp(b.get("cancelled_at")),
+                  service=service_label(b.get("service")),
                   area=config.AREAS.get(b["customer"]["area"], ("?",))[0])
+
+
+def service_label(code: str | None, short: bool = False) -> str:
+    s = config.SERVICES.get(code or config.DEFAULT_SERVICE)
+    return (s["short"] if short else s["label"]) if s else str(code)
 
 
 def step_text(step_weeks: int) -> str:
@@ -184,6 +192,7 @@ async def bookings_page(request: Request):
     items = [{"id": b["id"], "customer": b["customer_name"], "cleaner": b["cleaner_name"],
               "slot": cell_label(b["weekday"], b["start_min"], b["duration_min"]),
               "rhythm": step_text(b["step_weeks"]), "first": search.fi_short(date.fromisoformat(b["first_date"])),
+              "service": service_label(b.get("service"), short=True),
               "cancelled": b["status"] == "peruttu", "cancelled_at": fi_timestamp(b.get("cancelled_at"))}
              for b in sorted(rows, key=lambda b: b["id"], reverse=True)]
     return render(request, "bookings.html", items=items,
@@ -207,9 +216,11 @@ def parse_query(p: dict) -> Query:
     duration = num("kesto", config.DURATIONS, config.DEFAULT_DURATION)
     horizon = num("janne", config.HORIZONS, config.DEFAULT_HORIZON)
     truthy = ("1", "true", "on", True)
+    service = config.recurring_service(p.get("palvelu"))
+    home = config.SERVICES[service]["env"] == "koti"
     return Query(area=area, rhythm=rhythm, phase=phase, duration_min=duration, horizon_months=horizon,
                  first_monday=first_monday(today_local()), windows=p.get("ikkunat") in truthy,
-                 pets=p.get("lemmikit") in truthy)
+                 pets=home and p.get("lemmikit") in truthy, service=service)
 
 
 def phase_options(q: Query) -> list[dict]:
@@ -233,7 +244,8 @@ async def load(request: Request, q: Query) -> Snapshot:
 
 
 def describe(q: Query) -> str:
-    return (f"{config.AREAS[q.area][0]} · {RHYTHM_TEXT[q.rhythm]} · {q.duration_min / 60:g} h · "
+    return (f"{service_label(q.service, short=True).capitalize()} · {config.AREAS[q.area][0]} · "
+            f"{RHYTHM_TEXT[q.rhythm]} · {q.duration_min / 60:g} h · "
             f"{q.horizon_months} kk ({config.HORIZONS[q.horizon_months]} vk alkaen "
             f"{search.fi_short(q.first_monday)})")
 
@@ -243,6 +255,7 @@ CELL_REASON = {"kaikki varattu": "varattu", "määräaikaiset päättyvät": "so
                "uusi tekijä ei vielä aloittanut": "ei vielä alkanut", "alueella ei tekijöitä": "ei tekijää",
                "ei ikkunanpesijää": "ei osaajaa", "eläinallergiat": "allergia",
                "ei ikkunanpesijää ilman eläinallergiaa": "ei osaajaa", "ei työaikaa": "ei työaikaa",
+               "ei soveltuvia tekijöitä": "ei sopivia", "soveltuvat tekijät varattu": "varattu",
                "poissaoloja": "poissa"}
 
 
@@ -253,6 +266,11 @@ def cell_json(c: search.CellResult, duration_min: int) -> dict:
             "short": CELL_REASON.get(c.reason, c.reason),
             "nearest": ({"weekday": c.nearest[0], "start": c.nearest[1],
                          "label": cell_label(*c.nearest, duration_min)} if c.nearest else None)}
+
+
+def service_json(q: Query) -> dict:
+    s = config.SERVICES[q.service]
+    return {"code": q.service, "label": s["label"], "env": s["env"], "env_label": config.ENVIRONMENTS[s["env"]]}
 
 
 def crm_error(e: CrmError) -> JSONResponse:
@@ -276,6 +294,7 @@ async def api_grid(request: Request):
         return crm_error(e)
     cells = search.evaluate_grid(snap.cleaners, snap.absences, snap.bookings, q)
     return {"title": describe(q), "phases": phase_options(q), "phase": q.phase,
+            "service": service_json(q),
             "rows": [{"start": st, "label": f"{config.fmt_time(st)}.00" if st % 60 == 0 else config.fmt_time(st)}
                      for st in config.start_rows(q.duration_min)],
             "days": config.WEEKDAYS, "cells": [cell_json(c, q.duration_min) for c in cells]}
@@ -364,14 +383,16 @@ async def api_cell(request: Request):
         "subtitle": f"{RHYTHM_TEXT[q.rhythm]} · ensimmäinen käynti {search.fi_short(dates[0])} (vk {iso_week(dates[0])})"
                     f" · {len(dates)} käyntiä {q.horizon_months} kk:ssa",
         "first_date": dates[0].isoformat(),
+        "service": service_json(q),
         "candidates": [candidate_json(ev, plans[ev.cleaner.id]) for ev in cell.candidates],
         "reason_lines": cell.reason_lines,
     }
 
 
-LIMITS = {"name": 120, "address": 200, "phone": 40, "goals": 1000, "specifics": 1000, "dont": 1000}
+LIMITS = {"name": 120, "address": 200, "phone": 40, "goals": 1000, "specifics": 1000, "dont": 1000,
+          "message": 1000}
 FIELD_NAMES = {"name": "Asiakkaan nimi", "address": "Osoite", "phone": "Puhelin", "goals": "Tavoitteet",
-               "specifics": "Erityispiirteet", "dont": "Älä tee"}
+               "specifics": "Erityispiirteet", "dont": "Älä tee", "message": "Viesti tekijälle"}
 
 
 def _bad(msg: str, status: int = 422) -> JSONResponse:
@@ -393,7 +414,9 @@ async def api_book(request: Request):
         subs_in = [(date.fromisoformat(s["date"]), int(s["cleaner_id"])) for s in body.get("substitutions") or []]
         customer, card = body.get("customer") or {}, body.get("site_card") or {}
         fields = {k: str(customer.get(k, "")).strip() for k in ("name", "address", "phone")}
-        fields |= {k: str(card.get(k, "")).strip() for k in ("goals", "specifics", "dont")}
+        fields |= {k: str(card.get(k, "")).strip() for k in ("goals", "specifics", "dont", "message")}
+        m2_raw = str(card.get("area_m2") or "").strip()
+        area_m2 = int(m2_raw) if m2_raw else None
         key = body.get("idempotency_key")
         key = str(key) if key else None
         acks = {k: bool(body.get(k)) for k in ("acknowledge_start", "acknowledge_contract", "acknowledge_uncovered")}
@@ -408,6 +431,11 @@ async def api_book(request: Request):
     too_long = [FIELD_NAMES[k] for k, v in fields.items() if len(v) > LIMITS[k]]
     if too_long:
         return _bad(f"Liian pitkä teksti: {', '.join(too_long)}")
+    business = q.environment == "liike"
+    if business and (area_m2 is None or not 1 <= area_m2 <= config.MAX_AREA_M2):
+        return _bad(f"Anna liike- tai toimitilan neliöt (1–{config.MAX_AREA_M2}).")
+    if not business:
+        area_m2, fields["message"] = None, ""     # neliöt ja viesti kuuluvat vain liiketilan kohdekorttiin
 
     try:
         snap = await load(request, q)
@@ -459,7 +487,9 @@ async def api_book(request: Request):
     payload = {
         "customer": {"name": fields["name"], "area": q.area, "address": fields["address"], "phone": fields["phone"],
                      "pets": q.pets, "windows": q.windows},
-        "site_card": {"goals": fields["goals"], "specifics": fields["specifics"], "dont": fields["dont"]},
+        "service": q.service,
+        "site_card": {"goals": fields["goals"], "specifics": fields["specifics"], "dont": fields["dont"],
+                      "area_m2": area_m2, "message": fields["message"]},
         "cleaner_id": cid, "weekday": wd, "start_min": st, "duration_min": q.duration_min,
         "step_weeks": config.RHYTHMS[q.rhythm], "first_date": dates[0].isoformat(),
         "horizon_end": dates[-1].isoformat(),
@@ -481,7 +511,7 @@ async def api_book(request: Request):
         return crm_error(e)
     who = next(c.name for c in snap.cleaners if c.id == cid)
     n_open = res.get("open_tasks", 0)
-    msg = (f"Varattu: {cell_label(wd, st, q.duration_min)}, {RHYTHM_TEXT[q.rhythm]} alkaen {search.fi_short(dates[0])}, "
+    msg = (f"Varattu ({service_label(q.service, short=True)}): {cell_label(wd, st, q.duration_min)}, {RHYTHM_TEXT[q.rhythm]} alkaen {search.fi_short(dates[0])}, "
            f"vakiotekijä {who}" + (f", tuuraajia {len(subs_in)} käynnille" if subs_in else "")
            + (f", {n_open} käyntiä avoimina tehtävinä" if n_open else "") + ".")
     if res.get("replayed"):

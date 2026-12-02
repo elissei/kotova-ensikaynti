@@ -12,6 +12,7 @@
     Käynnit eivät enää kuormita tekijöiden kalenteria. Tiedot säilyvät CRM:ssä historiana.</p>
   {% endif %}
   <dl class="facts">
+    <dt>Palvelu</dt><dd>{{ service }}</dd>
     <dt>Asiakas</dt><dd>{{ b.customer.name }}, {{ b.customer.address or "osoite puuttuu" }} ({{ area }}){% if b.customer.phone %}, {{ b.customer.phone }}{% endif %}</dd>
     <dt>Aika</dt><dd>{{ when }}, {{ '%g' % (b.duration_min / 60) }} h</dd>
     <dt>Vakiotekijä</dt><dd>{{ b.cleaner_name }}</dd>
@@ -33,6 +34,8 @@
       <b>Tavoitteet:</b> {{ b.site_card.goals or "–" }}<br>
       <b>Erityispiirteet:</b> {{ b.site_card.specifics or "–" }}<br>
       <b>Älä tee:</b> {{ b.site_card.dont or "–" }}<br>
+      {% if b.site_card.area_m2 %}<b>Neliöt:</b> {{ b.site_card.area_m2 }} m²<br>{% endif %}
+      {% if b.site_card.message %}<b>Viesti tekijälle:</b> <span class="pre">{{ b.site_card.message }}</span><br>{% endif %}
       <span class="muted small">Kortti näkyy tekijöille: {{ b.site_card.shared_with | join(", ") }}</span>
     </dd>
   </dl>
@@ -46,6 +49,7 @@
       <h2 id="cancel-title">Perutaanko varaus #{{ b.id }}?</h2>
       <dl class="facts">
         <dt>Asiakas</dt><dd>{{ b.customer.name }}</dd>
+        <dt>Palvelu</dt><dd>{{ service }}</dd>
         <dt>Tekijä</dt><dd>{{ b.cleaner_name }}{% if b.substitutions %} (+ tuuraajat {{ b.substitutions | length }} käynnillä){% endif %}</dd>
         <dt>Aika</dt><dd>{{ slot }}, {{ '%g' % (b.duration_min / 60) }} h, alkaen {{ first_text }}</dd>
         <dt>Rytmi</dt><dd>{{ rhythm }}</dd>

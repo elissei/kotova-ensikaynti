@@ -39,7 +39,8 @@ class CrmUnavailable(CrmError):
 
 # Rajapinnan kenttien nimet käyttäjälle (validointivirheet).
 FIELD_LABELS = {"name": "asiakkaan nimi", "address": "osoite", "phone": "puhelin", "goals": "tavoitteet",
-                "specifics": "erityispiirteet", "dont": "älä tee", "area": "alue"}
+                "specifics": "erityispiirteet", "dont": "älä tee", "area": "alue", "area_m2": "neliöt",
+                "message": "viesti tekijälle", "service": "palvelu"}
 
 
 def friendly_detail(detail) -> str:
@@ -85,7 +86,7 @@ def to_cleaner(j: dict) -> Cleaner:
                    skills=frozenset(j["skills"]), pet_allergy=j["pet_allergy"], employment=emp["type"],
                    start=_d(emp["start"]), end=_d(emp["end"]), weekly_hours=float(wt["weekly_hours"]),
                    workdays=tuple(wt["workdays"]), day_start=_hm(wt["day_start"]), day_end=_hm(wt["day_end"]),
-                   version=j["version"])
+                   version=j["version"], environments=frozenset(j.get("work_environments") or ["koti"]))
 
 
 def to_absence(j: dict) -> Absence:

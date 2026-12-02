@@ -27,28 +27,29 @@ FULL = 32.0  # kokoaikaisen asiakastyön tuntitoive h/vko
 WEEK = [0, 1, 2, 3, 4]
 
 # nimi, koti, kulkutapa, taidot, eläinallergia, sopimus, tuntitoive, työpäivät, työaika (h), täyttöaste,
-# kesäloma (kk, pv, viikkoja) tai None, talvilomaviikko (ISO-viikko 8 tai 9) tai False
+# kesäloma (kk, pv, viikkoja) tai None, talvilomaviikko (ISO-viikko 8 tai 9) tai False,
+# työympäristö: K = kotitaloudet, L = liike- ja toimitilat, KL = molemmat (käyttäjän oletus, ei Kotovan tieto)
 PEOPLE = [
-    ("Sari Laaksonen", "ita-helsinki", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .80, (7, 5, 4), False),
-    ("Laura Salminen", "vuosaari", "julkinen", "", False, "toistaiseksi", 25.0, [0, 1, 2, 3], (8, 17), .75, (6, 14, 3), False),
-    ("Aleksi Mattila", "pohjois-helsinki", "auto", "ikkunat", False, "alkaa", FULL, WEEK, (8, 17), .60, None, False),
-    ("Mikko Heinonen", "kallio", "auto", "", False, "6kk", FULL, WEEK, (8, 17), .70, None, 9),
-    ("Pekka Lindqvist", "keskusta", "julkinen", "ikkunat", False, "3kk", FULL, WEEK, (8, 17), .65, None, False),
-    ("Johanna Salo", "ita-helsinki", "julkinen", "", True, "toistaiseksi", 15.0, WEEK, (8, 12), .80, (6, 28, 3), 9),
-    ("Minna Koskinen", "kallio", "julkinen", "ikkunat", False, "toistaiseksi", FULL, [0, 1, 2, 4], (8, 17), .85, (7, 12, 4), 9),
-    ("Tiina Rautio", "pohjois-helsinki", "julkinen", "", False, "toistaiseksi", 20.0, [0, 1, 2, 3], (8, 17), .90, (6, 21, 3), 8),
-    ("Jari Mäkinen", "vuosaari", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .70, None, False),
-    ("Riikka Nieminen", "keskusta", "julkinen", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .70, (7, 26, 4), 8),
-    ("Tuomas Pesonen", "koivukyla", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .75, (6, 7, 4), 9),
-    ("Kaisa Hyvönen", "tikkurila", "julkinen", "", False, "6kk", 20.0, WEEK, (8, 17), .60, None, False),
-    ("Ville Kokkonen", "lansi-helsinki", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .85, (7, 5, 3), False),
-    ("Outi Räsänen", "lansi-helsinki", "julkinen", "", True, "toistaiseksi", FULL, WEEK, (8, 17), .80, (6, 28, 4), False),
-    ("Anu Hakala", "leppavaara", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .90, None, False),
-    ("Janne Ojala", "tapiola", "julkinen", "", False, "toistaiseksi", 20.0, [1, 2, 3, 4], (8, 17), .70, (7, 19, 3), 8),
-    ("Heidi Karjalainen", "matinkyla", "auto", "ikkunat", False, "3kk", FULL, WEEK, (8, 17), .65, None, False),
-    ("Satu Väisänen", "espoon-keskus", "julkinen", "", False, "toistaiseksi", 15.0, WEEK, (8, 12), .80, (6, 14, 4), False),
-    ("Elina Lehtonen", "myyrmaki", "julkinen", "", True, "toistaiseksi", 25.0, [1, 2, 3, 4], (8, 17), .75, (7, 12, 3), False),
-    ("Hanna Toivonen", "tikkurila", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .95, (6, 21, 4), 9),
+    ("Sari Laaksonen", "ita-helsinki", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .80, (7, 5, 4), False, "K"),
+    ("Laura Salminen", "vuosaari", "julkinen", "", False, "toistaiseksi", 25.0, [0, 1, 2, 3], (8, 17), .75, (6, 14, 3), False, "K"),
+    ("Aleksi Mattila", "pohjois-helsinki", "auto", "ikkunat", False, "alkaa", FULL, WEEK, (8, 17), .60, None, False, "K"),
+    ("Mikko Heinonen", "kallio", "auto", "", False, "6kk", FULL, WEEK, (8, 17), .70, None, 9, "KL"),
+    ("Pekka Lindqvist", "keskusta", "julkinen", "ikkunat", False, "3kk", FULL, WEEK, (8, 17), .65, None, False, "L"),
+    ("Johanna Salo", "ita-helsinki", "julkinen", "", True, "toistaiseksi", 15.0, WEEK, (8, 12), .80, (6, 28, 3), 9, "K"),
+    ("Minna Koskinen", "kallio", "julkinen", "ikkunat", False, "toistaiseksi", FULL, [0, 1, 2, 4], (8, 17), .85, (7, 12, 4), 9, "K"),
+    ("Tiina Rautio", "pohjois-helsinki", "julkinen", "", False, "toistaiseksi", 20.0, [0, 1, 2, 3], (8, 17), .90, (6, 21, 3), 8, "K"),
+    ("Jari Mäkinen", "vuosaari", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .70, None, False, "KL"),
+    ("Riikka Nieminen", "keskusta", "julkinen", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .70, (7, 26, 4), 8, "L"),
+    ("Tuomas Pesonen", "koivukyla", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .75, (6, 7, 4), 9, "KL"),
+    ("Kaisa Hyvönen", "tikkurila", "julkinen", "", False, "6kk", 20.0, WEEK, (8, 17), .60, None, False, "L"),
+    ("Ville Kokkonen", "lansi-helsinki", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .85, (7, 5, 3), False, "KL"),
+    ("Outi Räsänen", "lansi-helsinki", "julkinen", "", True, "toistaiseksi", FULL, WEEK, (8, 17), .80, (6, 28, 4), False, "K"),
+    ("Anu Hakala", "leppavaara", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .90, None, False, "KL"),
+    ("Janne Ojala", "tapiola", "julkinen", "", False, "toistaiseksi", 20.0, [1, 2, 3, 4], (8, 17), .70, (7, 19, 3), 8, "L"),
+    ("Heidi Karjalainen", "matinkyla", "auto", "ikkunat", False, "3kk", FULL, WEEK, (8, 17), .65, None, False, "K"),
+    ("Satu Väisänen", "espoon-keskus", "julkinen", "", False, "toistaiseksi", 15.0, WEEK, (8, 12), .80, (6, 14, 4), False, "K"),
+    ("Elina Lehtonen", "myyrmaki", "julkinen", "", True, "toistaiseksi", 25.0, [1, 2, 3, 4], (8, 17), .75, (7, 12, 3), False, "K"),
+    ("Hanna Toivonen", "tikkurila", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .95, (6, 21, 4), 9, "KL"),
 ]
 
 # (viikonpäivä, aloitus min, kesto min)
@@ -56,6 +57,11 @@ DEMO_SLOT = (2, 8 * 60, 180)                 # ke 8–11
 DEMO_FREE = {"Sari Laaksonen", "Laura Salminen", "Aleksi Mattila"}
 BUSY_SLOTS = [DEMO_SLOT, (4, 14 * 60, 180)]  # muut ovat näissä varattuja A-viikoilla (vaiheet 0 ja 2)
 SEED_DURATIONS = [120, 150, 180, 180]
+
+ENV_CODES = {"K": "koti", "L": "liike", "KL": "koti,liike"}
+COMPANIES = ["Mallitoimisto Oy", "Esimerkki Rakennus Oy", "Kuvitelma Konsultit Oy", "Testilä Tilitoimisto Oy",
+             "Demola Design Oy", "Harjoitus Hammaslääkärit Oy", "Kokeilu Kiinteistöpalvelu Oy",
+             "Keksitty Kauppa Oy", "Malliton Mainostoimisto Oy", "Esimerkkilän Lakitoimisto Oy"]
 
 FIRST = ["Aino", "Eero", "Helmi", "Juho", "Kaisa", "Lauri", "Noora", "Otto", "Pinja", "Ilona", "Sami", "Tuula",
          "Veera", "Ville", "Elina", "Matti", "Anja", "Jussi", "Leena", "Hannu", "Marja", "Ilkka", "Satu", "Kari",
@@ -90,6 +96,8 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> dict:
     today = today or today_local()
     F = first_monday(today)
     rng = random.Random(20261201)
+    # Palvelut ja yritysasiakkaat arvotaan omalla siemenellä, jotta kalenterien täyttö pysyy ennallaan.
+    rng_service = random.Random(20261202)
     summer_year = today.year if today.month < 5 else today.year + 1
     winter_year = today.year + 1 if today.month >= 3 else today.year
     created = now_iso()
@@ -99,7 +107,7 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> dict:
         wipe(conn)
         counts = {"cleaners": 0, "bookings": 0, "absences": 0}
         for (name, home, mode, skills, allergy, contract, hours, workdays, (h0, h1), fill, summer,
-             winter) in PEOPLE:
+             winter, env) in PEOPLE:
             start = today - timedelta(days=rng.randint(200, 2400))
             end = None
             employment = "toistaiseksi"
@@ -112,11 +120,11 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> dict:
             work_time = "kokoaikainen" if hours >= FULL else "osa-aikainen"
             cid = conn.execute(
                 "INSERT INTO cleaners (name, home_area, travel_mode, skills, pet_allergy, employment, start_date,"
-                " end_date, work_time, weekly_hours, workdays, day_start, day_end, version)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+                " end_date, work_time, weekly_hours, workdays, day_start, day_end, version, work_env)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
                 (name, home, mode, skills, int(allergy), employment, start.isoformat(),
                  end.isoformat() if end else None, work_time, hours, ",".join(map(str, workdays)),
-                 h0 * 60, h1 * 60)).lastrowid
+                 h0 * 60, h1 * 60, ENV_CODES[env])).lastrowid
             counts["cleaners"] += 1
 
             # poissaolot
@@ -138,7 +146,7 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> dict:
                 counts["absences"] += 1
 
             counts["bookings"] += _fill_calendar(conn, rng, cid, name, home, workdays, h0 * 60, h1 * 60, hours,
-                                                 fill, F, start, created)
+                                                 fill, F, start, created, rng_service, ENV_CODES[env])
 
         conn.execute("INSERT INTO meta (key, value) VALUES ('anchor', ?), ('seeded_on', ?)",
                      (F.isoformat(), today.isoformat()))
@@ -150,7 +158,8 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> dict:
 
 
 def _fill_calendar(conn, rng: random.Random, cid: int, name: str, home: str, workdays, day_start: int,
-                   day_end: int, hours: float, fill: float, F: date, emp_start: date, created: str) -> int:
+                   day_end: int, hours: float, fill: float, F: date, emp_start: date, created: str,
+                   rng_service: random.Random, env: str) -> int:
     """Täyttää kalenterin 4 viikon kiertona: busy[(pv, vaihe)] = varatut aikavälit (min)."""
     busy: dict[tuple[int, int], list[tuple[int, int]]] = {(wd, p): [] for wd in workdays for p in range(4)}
     week_h = [0.0] * 4
@@ -213,23 +222,36 @@ def _fill_calendar(conn, rng: random.Random, cid: int, name: str, home: str, wor
         first -= timedelta(weeks=step * back)
         while first < emp_start:
             first += timedelta(weeks=step)
-        cust = _customer(conn, rng, home, created)
+        service = _service(rng_service, env)
+        cust = _customer(conn, rng, home, created, rng_service if service == "toimistosiivous" else None)
         conn.execute(
             "INSERT INTO bookings (customer_id, cleaner_id, weekday, start_min, duration_min, step_weeks, first_date,"
-            " end_date, created_at, source) VALUES (?,?,?,?,?,?,?,NULL,?,'seed')",
-            (cust, cid, wd, start, dur, step, first.isoformat(), created))
+            " end_date, created_at, source, service) VALUES (?,?,?,?,?,?,?,NULL,?,'seed',?)",
+            (cust, cid, wd, start, dur, step, first.isoformat(), created, service))
         n += 1
     return n
 
 
-def _customer(conn, rng: random.Random, area: str, created: str) -> int:
+def _service(rng_service: random.Random, env: str) -> str:
+    """Esimerkkivarauksen palvelu tekijän työympäristön mukaan."""
+    envs = env.split(",")
+    if envs == ["liike"] or (len(envs) == 2 and rng_service.random() < .5):
+        return "toimistosiivous"
+    return "sosiaalipalvelu" if rng_service.random() < .15 else "kotisiivous"
+
+
+def _customer(conn, rng: random.Random, area: str, created: str, company: random.Random | None = None) -> int:
     name = f"{rng.choice(FIRST)} {rng.choice(LAST)}"
     addr = f"{rng.choice(STREETS)} {rng.randint(1, 40)}"
     phone = f"040 000 {rng.randint(1000, 9999)}"
+    pets, windows = int(rng.random() < .3), int(rng.random() < .3)
+    m2 = None
+    if company is not None:          # yritysasiakas: kuvitteellinen yritys, ei lemmikkiä, neliöt
+        name, pets, m2 = company.choice(COMPANIES), 0, company.choice([80, 120, 150, 220, 300, 450])
     return conn.execute(
-        "INSERT INTO customers (name, area, address, phone, pets, windows, created_at, source)"
-        " VALUES (?,?,?,?,?,?,?,'seed')",
-        (name, area, addr, phone, int(rng.random() < .3), int(rng.random() < .3), created)).lastrowid
+        "INSERT INTO customers (name, area, address, phone, pets, windows, created_at, source, card_area_m2)"
+        " VALUES (?,?,?,?,?,?,?,'seed',?)",
+        (name, area, addr, phone, pets, windows, created, m2)).lastrowid
 
 
 def ensure_fresh(conn: sqlite3.Connection, today: date | None = None) -> bool:

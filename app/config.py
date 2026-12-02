@@ -110,6 +110,31 @@ SUB_SCORE = {"per_km": -1.5, "per_week_covered": 8.0}
 
 SKILL_LABELS = {"ikkunat": "ikkunanpesu"}
 
+# ------------------------------------------------------------------ palvelut ja työympäristö
+# Palvelut Kotovan sivuston palvelulistan mukaan. Demo varaa toistuvia käyntejä, joten
+# kertaluonteiset palvelut näytetään valikossa harmaina (rajaus, ks. README).
+# env = työympäristö, joka tekijän sopimukseen pitää kuulua. Työympäristöt ovat käyttäjän
+# oletus demoa varten, eivät Kotovan tieto.
+SERVICES: dict[str, dict] = {
+    "kotisiivous": {"label": "Säännöllinen kotisiivous (ylläpitosiivous)", "short": "kotisiivous",
+                    "recurring": True, "env": "koti"},
+    "sosiaalipalvelu": {"label": "Sosiaalipalvelusiivous", "short": "sosiaalipalvelusiivous",
+                        "recurring": True, "env": "koti"},
+    "toimistosiivous": {"label": "Toimistosiivous (yritykset)", "short": "toimistosiivous",
+                        "recurring": True, "env": "liike"},
+    "kertasiivous": {"label": "Kertasiivous", "short": "kertasiivous", "recurring": False, "env": "koti"},
+    "muuttosiivous": {"label": "Muuttosiivous", "short": "muuttosiivous", "recurring": False, "env": "koti"},
+    "ikkunanpesu": {"label": "Ikkunanpesu", "short": "ikkunanpesu", "recurring": False, "env": "koti"},
+}
+DEFAULT_SERVICE = "kotisiivous"
+ENVIRONMENTS = {"koti": "kotitaloudet", "liike": "liike- ja toimitilat"}
+MAX_AREA_M2 = 100_000
+
+
+def recurring_service(code: str | None) -> str:
+    """Palvelukoodi, jonka voi varata toistuvana. Tuntematon tai kertaluonteinen → oletuspalvelu."""
+    return code if code in SERVICES and SERVICES[code]["recurring"] else DEFAULT_SERVICE
+
 
 # ------------------------------------------------------------------ ajat
 

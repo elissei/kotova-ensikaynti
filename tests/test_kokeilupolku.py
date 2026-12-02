@@ -38,11 +38,12 @@ def test_trail(offset):
             st3 = [x["status"] for x in g3.values()]
             assert st3.count("green") >= 8 and "red" in st3
 
-            # 2. 12 kk: kuva muuttuu, keltaista enemmän
+            # 2. 12 kk: kuva muuttuu, vihreää vähemmän ja keltaista enemmän (35 ruutua: 7 aloitusta × 5 pv)
             g12 = cells(c, Q12)
             st12 = [x["status"] for x in g12.values()]
-            assert st12.count("yellow") >= st3.count("yellow") + 4
-            assert sum(1 for k in g3 if g3[k]["status"] != g12[k]["status"]) >= 4
+            assert len(st12) == 35
+            assert st12.count("green") <= st3.count("green") - 4 and st12.count("yellow") > st3.count("yellow")
+            assert sum(1 for k in g3 if g3[k]["status"] != g12[k]["status"]) >= 6
 
             # 3. keltainen ruutu: paras tekijä on kesälomalla ja hänelle ehdotetaan tuuraajaa
             target = g12[(2, 480)]

@@ -8,7 +8,9 @@
   const detailEl = document.getElementById("detail");
   const phaseSel = document.getElementById("vaihe");
   const CSRF = document.querySelector('meta[name="csrf-token"]').content;
-  const FIELDS = ["name", "address", "phone", "goals", "specifics", "dont"];
+  const FIELDS = ["name", "address", "phone", "goals", "specifics", "dont", "area_m2", "message"];
+  const serviceSel = document.getElementById("palvelu");
+  const petsWrap = document.getElementById("lemmikit-wrap");
   let grid = null;            // viimeisin kalenterivastaus
   let selected = null;        // {weekday, start}
   let cellData = null;        // viimeisin ruutuvastaus
@@ -146,8 +148,18 @@
     loadCell(selected.weekday, selected.start);
   });
 
+  // Liike- ja toimitiloissa ei kysytä lemmikkiä. Palvelun työympäristö on valinnan data-env-attribuutissa.
+  function syncService() {
+    const opt = serviceSel.options[serviceSel.selectedIndex];
+    if (!opt || opt.disabled) serviceSel.value = "kotisiivous";
+    const business = (serviceSel.options[serviceSel.selectedIndex].dataset.env || "koti") === "liike";
+    petsWrap.hidden = business;
+    if (business) form.elements.lemmikit.checked = false;
+  }
+
   form.addEventListener("change", (e) => {
     if (e.target.name === "rytmi") phaseSel.value = "0";
+    if (e.target.name === "palvelu") syncService();
     loadGrid();
   });
 
@@ -259,14 +271,18 @@
     if (ctx !== formCtx) { formCtx = ctx; formKey = newKey(); }
     const slot = art.querySelector(".bookslot");
     const useSubs = draft.subs !== false;
+    const business = cellData.service && cellData.service.env === "liike";
+    const businessFields = business ? `
+      <div class="row2"><label>Neliöt * <input name="area_m2" required inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="esim. 240"></label><span></span></div>
+      <label>Viesti tekijälle <textarea name="message" rows="2" maxlength="1000" placeholder="esim. hälytys, avaimet, aukioloajat"></textarea></label>` : "";
     slot.innerHTML = `<form class="book" novalidate>
-      <h4>Asiakkaan tiedot ja kohdekortti</h4>
-      <label>Nimi * <input name="name" required maxlength="120" autocomplete="off"></label>
+      <h4>${business ? "Yrityksen tiedot ja kohdekortti" : "Asiakkaan tiedot ja kohdekortti"}</h4>
+      <label>${business ? "Yritys" : "Nimi"} * <input name="name" required maxlength="120" autocomplete="off"></label>
       <div class="row2"><label>Osoite <input name="address" maxlength="200" autocomplete="off"></label>
       <label>Puhelin <input name="phone" maxlength="40" inputmode="tel" autocomplete="off"></label></div>
       <label>Tavoitteet <textarea name="goals" rows="2" maxlength="1000" placeholder="esim. keittiö ja kylpyhuone aina perusteellisesti"></textarea></label>
       <label>Erityispiirteet <textarea name="specifics" rows="2" maxlength="1000" placeholder="esim. avain lokerossa, kissa makuuhuoneessa"></textarea></label>
-      <label>Älä tee <textarea name="dont" rows="2" maxlength="1000" placeholder="esim. älä siirrä työpöydän papereita"></textarea></label>
+      <label>Älä tee <textarea name="dont" rows="2" maxlength="1000" placeholder="esim. älä siirrä työpöydän papereita"></textarea></label>${businessFields}
       ${k.substitutes.length ? `<label class="check"><input type="checkbox" name="subs" ${useSubs ? "checked" : ""}> Tuuraajat ehdotuksen mukaan (${k.substitutes.length} käyntiä)</label>` : ""}
       ${k.start_warning ? `<label class="check warnbox"><input type="checkbox" name="ack_start"> Vahvistan: vakiotekijä aloittaa myöhemmin, ensimmäiset käynnit hoitaa joku muu</label>` : ""}
       ${k.contract_warning ? `<label class="check warnbox"><input type="checkbox" name="ack_contract"> Sovin jatkosta tietoisesti: sopimuksen päättymisen jälkeen tekijä sovitaan erikseen</label>` : ""}
@@ -275,7 +291,7 @@
       <button type="submit" class="primary">Varaa ${esc(k.name)}</button>
     </form>`;
     const f = slot.querySelector("form");
-    FIELDS.forEach((n) => { if (draft[n]) f.elements[n].value = draft[n]; });
+    FIELDS.forEach((n) => { if (draft[n] && f.elements[n]) f.elements[n].value = draft[n]; });
     const refreshUncovered = () => {
       const subsBox = f.elements.subs;
       const n = uncoveredCount(k, subsBox ? subsBox.checked : false);
@@ -286,7 +302,7 @@
     };
     refreshUncovered();
     f.addEventListener("input", () => {
-      FIELDS.forEach((n) => (draft[n] = f.elements[n].value));
+      FIELDS.forEach((n) => { if (f.elements[n]) draft[n] = f.elements[n].value; });
       if (f.elements.subs) draft.subs = f.elements.subs.checked;
     });
     f.addEventListener("change", (e) => {
@@ -303,6 +319,9 @@
     err.hidden = true;
     const el = f.elements;
     if (!el.name.value.trim()) { showErr("Asiakkaan nimi puuttuu."); el.name.focus(); return; }
+    if (el.area_m2 && !/^[0-9]{1,6}$/.test(el.area_m2.value.trim())) {
+      showErr("Anna liike- tai toimitilan neliöt numerona."); el.area_m2.focus(); return;
+    }
     for (const n of ["ack_start", "ack_contract", "ack_uncovered"]) {
       if (el[n] && !el[n].checked) { showErr("Vahvista keltaisella merkityt kohdat ennen varausta."); return; }
     }
@@ -319,7 +338,8 @@
       acknowledge_uncovered: !!(el.ack_uncovered && el.ack_uncovered.checked),
       idempotency_key: formKey,
       customer: { name: el.name.value, address: el.address.value, phone: el.phone.value },
-      site_card: { goals: el.goals.value, specifics: el.specifics.value, dont: el.dont.value },
+      site_card: { goals: el.goals.value, specifics: el.specifics.value, dont: el.dont.value,
+                   area_m2: el.area_m2 ? el.area_m2.value.trim() : null, message: el.message ? el.message.value : "" },
     };
     let r, j;
     try {
@@ -351,6 +371,7 @@
   }
 
   restoreParams();
+  syncService();
   loadGrid();
   // Paluu varaussivulta (esim. perumisen jälkeen) voi tulla selaimen välimuistista: haetaan luvut uudelleen.
   window.addEventListener("pageshow", (e) => { if (e.persisted) loadGrid({ highlight: true }); });

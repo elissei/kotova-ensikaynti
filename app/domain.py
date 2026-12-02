@@ -25,6 +25,8 @@ class Cleaner:
     day_start: int                   # minuutteja keskiyöstä
     day_end: int
     version: int = 0
+    # sopimuksen työympäristöt: "koti" (kotitaloudet) ja/tai "liike" (liike- ja toimitilat)
+    environments: frozenset[str] = frozenset({"koti", "liike"})
 
     def employed_on(self, d: date) -> bool:
         return self.start <= d and (self.end is None or d <= self.end)
@@ -84,6 +86,13 @@ class Query:
     first_monday: date
     windows: bool = False            # asiakas haluaa ikkunanpesun
     pets: bool = False               # kotona lemmikki → eläinallergia estää
+    service: str = "kotisiivous"     # config.SERVICES, vain toistuvat
+
+    @property
+    def environment(self) -> str:
+        """Työympäristö, joka tekijän sopimukseen pitää kuulua (koti | liike)."""
+        from . import config
+        return config.SERVICES[self.service]["env"]
 
 
 def monday_of(d: date) -> date:

@@ -31,6 +31,13 @@
         {% endfor %}
       </fieldset>
 
+      <label class="full" id="palvelu-wrap">Palvelu
+        <select name="palvelu" id="palvelu">
+          {% for code, label, recurring, env in opts.services %}
+          <option value="{{ code }}" data-env="{{ env }}"{% if not recurring %} disabled{% endif %}{% if code == opts.default_service %} selected{% endif %}>{{ label }}{% if not recurring %} – kertaluonteinen, ei demossa{% endif %}</option>
+          {% endfor %}
+        </select>
+      </label>
       <div class="row2">
         <label>Aloitusviikko
           <select name="vaihe" id="vaihe"><option value="0">…</option></select>
@@ -45,7 +52,7 @@
       </div>
       <div class="checks">
         <label><input type="checkbox" name="ikkunat" value="1"> Ikkunanpesu mukana</label>
-        <label><input type="checkbox" name="lemmikit" value="1"> Kotona lemmikki</label>
+        <label id="lemmikit-wrap"><input type="checkbox" name="lemmikit" value="1"> Kotona lemmikki</label>
       </div>
     </form>
 
@@ -68,5 +75,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="/static/app.js?v=8"></script>
+<script src="/static/app.js?v=9"></script>
 {% endblock %}
