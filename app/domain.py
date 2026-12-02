@@ -63,6 +63,12 @@ class Booking:
     substitutions: tuple[Substitution, ...] = field(default_factory=tuple)
     # Käynnit, joilla vakiotekijä ei ole paikalla (tuurattu tai avoin tehtävä).
     gap_dates: tuple[date, ...] = field(default_factory=tuple)
+    # Asiakkaan tiedot tuuraajan kovia ehtoja varten (aukkojen ennakointi).
+    customer_area: str = ""
+    pets: bool = False
+    windows: bool = False
+    service: str = "kotisiivous"
+    version: int = 0
 
     def occurs_on(self, d: date) -> bool:
         if d.weekday() != self.weekday or d < self.first_date:
@@ -82,7 +88,7 @@ class Booking:
 @dataclass(frozen=True)
 class Query:
     area: str
-    rhythm: int                      # 4 = joka viikko, 2 = joka 2. viikko, 1 = joka 4. viikko
+    rhythm: int                      # 4 = viikoittain, 2 = joka 2. viikko, 1 = joka 4. viikko
     phase: int                       # monesko viikko alkaen ensimmäinen käynti on (0..väli-1)
     duration_min: int
     horizon_months: int

@@ -21,13 +21,13 @@ from fastapi.templating import Jinja2Templates
 from . import config, search
 from .adapter import CrmClient, CrmConflict, CrmError, CrmUnavailable, Snapshot
 from .clock import first_monday, today_local
-from .domain import Query
+from .domain import Query, monday_of
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters["fidate"] = lambda s: search.fi_date(date.fromisoformat(s))
 
-RHYTHM_TEXT = {4: "joka viikko", 2: "joka 2. viikko", 1: "joka 4. viikko"}
+RHYTHM_TEXT = {4: "viikoittain", 2: "joka 2. viikko", 1: "joka 4. viikko"}
 
 
 def cell_label(weekday: int, start: int, duration_min: int) -> str:
@@ -138,7 +138,7 @@ def index(request: Request):
             "default_horizon": config.DEFAULT_HORIZON, "rhythms": [(r, RHYTHM_TEXT[r]) for r in (1, 2, 4)],
             "default_rhythm": config.DEFAULT_RHYTHM,
             "durations": config.DURATIONS, "default_duration": config.DEFAULT_DURATION,
-            "services": [(k, v["label"], v["recurring"], v["env"]) for k, v in config.SERVICES.items()],
+            "services": [(k, v["label"], v["env"]) for k, v in config.SERVICES.items() if v["recurring"]],
             "default_service": config.DEFAULT_SERVICE}
     return render(request, "index.html", opts=opts)
 
@@ -182,6 +182,128 @@ def fi_timestamp(iso: str | None) -> str | None:
     except ValueError:
         return iso
     return f"{t.day}.{t.month}.{t.year} klo {t.hour}.{t.minute:02d}"
+
+
+GAP_WINDOWS = (4, 8, 12)        # aukkojen ennakoinnin jaksot viikkoina
+GAP_REASON = {"poissa": "poissaolo", "sopimus": "määräaikainen sopimus päättyy",
+              "ei_aloittanut": "työsuhde alkaa myöhemmin", "avoin": "avoin tehtävä", "tuuraaja": "tuuraaja ei pääse"}
+
+
+async def gap_items(request: Request, weeks: int):
+    """Tulevat aukot nykyisissä varauksissa tuoreella CRM-datalla (ei omaa kopiota)."""
+    start = today_local()
+    snap = await crm(request).snapshot(start, start + timedelta(weeks=weeks))
+    return snap, search.upcoming_gaps(snap.cleaners, snap.absences, snap.bookings, start, weeks)
+
+
+@router.get("/aukot", response_class=HTMLResponse)
+async def gaps_page(request: Request):
+    """Aukkojen ennakointi: voimassa olevat toistuvat varaukset, joiden vakiotekijä puuttuu tulevilla käynneillä."""
+    if not logged_in(request):
+        return RedirectResponse("/login", status_code=303)
+    try:
+        weeks = int(request.query_params.get("vk", 8))
+    except ValueError:
+        weeks = 8
+    weeks = weeks if weeks in GAP_WINDOWS else 8
+    try:
+        snap, items = await gap_items(request, weeks)
+    except CrmError as e:
+        return HTMLResponse(f"<p>{html.escape(e.detail)}</p><p><a href='/'>Takaisin</a></p>", status_code=e.status)
+    names = {c.id: c.name for c in snap.cleaners}
+    versions = snap.versions()
+    groups: dict[int, dict] = {}
+    for g in items:
+        b = g.booking
+        grp = groups.setdefault(b.id, {
+            "id": b.id, "customer": b.customer, "main": names.get(b.cleaner_id, "?"), "version": b.version,
+            "slot": cell_label(b.weekday, b.start_min, b.duration_min), "rhythm": step_text(b.step_weeks),
+            "service": service_label(b.service, short=True), "rows": [], "new_main_from": None})
+        if g.reason_code == "sopimus" and grp["new_main_from"] is None:
+            # Vakiotekijän työsuhde päättyy: tuuraus on vain väliaikainen ratkaisu.
+            grp["new_main_from"] = search.fi_date(g.date)
+        grp["rows"].append({
+            "date": g.date.isoformat(), "label": f"{config.WEEKDAYS[g.date.weekday()]} {search.fi_short(g.date)}",
+            "reason_code": g.reason_code, "kind": GAP_REASON[g.reason_code], "reason": g.reason,
+            "sub_id": g.suggestion.id if g.suggestion else None,
+            "sub_name": g.suggestion.name if g.suggestion else None,
+            "sub_version": versions.get(g.suggestion.id) if g.suggestion else None})
+    rows = [r for grp in groups.values() for r in grp["rows"]]
+    return render(request, "aukot.html", groups=list(groups.values()), weeks=weeks, windows=GAP_WINDOWS,
+                  total=len(rows), covered=sum(1 for r in rows if r["sub_id"]),
+                  until=search.fi_date(today_local() + timedelta(weeks=weeks)))
+
+
+@router.post("/api/aukot/vahvista")
+async def api_confirm_gap(request: Request):
+    """Vahvistaa tuuraajan (tai kirjaa avoimen tehtävän) yhdelle käynnille. Tarkistus tuoreella datalla ja
+    CRM:n suojat kuten varauksessa: versio, päällekkäisyys ja idempotenssiavain."""
+    require_api_user(request)
+    if not _csrf_ok(request, request.headers.get("x-csrf-token", "")):
+        raise HTTPException(400, "Lomakkeen tarkiste puuttuu tai on vanhentunut. Lataa sivu uudelleen.")
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise TypeError
+        bid, day = int(body["booking_id"]), date.fromisoformat(body["date"])
+        sub = int(body["cleaner_id"]) if body.get("cleaner_id") is not None else None
+        b_version = int(body["booking_version"])
+        s_version = int(body["cleaner_version"]) if body.get("cleaner_version") is not None else None
+        key = str(body["idempotency_key"]) if body.get("idempotency_key") else None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return _bad("Virheellinen pyyntö. Lataa sivu uudelleen.", 400)
+    if key is not None and not 8 <= len(key) <= 64:
+        return _bad("Virheellinen lomaketunniste. Lataa sivu uudelleen.", 400)
+    weeks = max(GAP_WINDOWS)
+    try:
+        snap, items = await gap_items(request, weeks)
+    except CrmError as e:
+        return crm_error(e)
+    item = next((g for g in items if g.booking.id == bid and g.date == day), None)
+    reason_code, reason = (item.reason_code, item.reason) if item else ("poissa", "")
+    if item is None and key is None:
+        return _bad("Käynti ei ole enää aukko. Lataa sivu uudelleen.")
+    changed = ("Tilanne muuttui, joten kirjausta ei tehty: {}. Aukot ja ehdotukset haettiin uudelleen.")
+    if item is not None and sub is not None:
+        # Tuuraajan kovat ehdot tuoreella datalla (sama kuin ehdotuksessa).
+        cleaners = {c.id: c for c in snap.cleaners}
+        c = cleaners.get(sub)
+        b = item.booking
+        q = Query(area=b.customer_area if b.customer_area in config.AREAS else config.DEFAULT_AREA,
+                  rhythm={1: 4, 2: 2, 4: 1}.get(b.step_weeks, 2), phase=0, duration_min=b.duration_min,
+                  horizon_months=1, first_monday=monday_of(day), windows=b.windows, pets=b.pets,
+                  service=config.recurring_service(b.service))
+        ld = search.build_load(snap.bookings, monday_of(day), 1)
+        by_c = search.absences_by_cleaner(snap.absences)
+        if c is None or search.static_check(c, q, b.weekday, b.start_min)[0] is not None:
+            return _bad(f"{c.name if c else 'Tuuraaja'} ei sovi tälle käynnille.")
+        busy, detail = search.week_check(c, day, b.start_min, b.duration_min, ld, by_c.get(c.id, []))
+        if busy is not None:
+            # Ehdotus oli vanhentunut (esim. sama tuuraaja vahvistettiin juuri toiseen käyntiin): 409.
+            msg = changed.format(f"{c.name}: {detail or search.REASON_TEXT[busy]} {search.fi_short(day)}")
+            request.session["flash"] = msg
+            return JSONResponse({"error": msg, "conflict": True}, status_code=409)
+    payload = {"date": day.isoformat(), "cleaner_id": sub,
+               "reason_code": reason_code if reason_code not in ("avoin", "tuuraaja") else "poissa", "reason": reason,
+               "expected_version": b_version, "expected_cleaner_version": s_version, "idempotency_key": key}
+    try:
+        res = await crm(request).record_gap(bid, payload)
+    except CrmConflict:
+        msg = "Varaus tai tuuraajan kalenteri muuttui, joten kirjausta ei tehty. Aukot haettiin uudelleen."
+        request.session["flash"] = msg
+        return JSONResponse({"error": msg, "conflict": True}, status_code=409)
+    except CrmError as e:
+        return crm_error(e)
+    names = {c.id: c.name for c in snap.cleaners}
+    if res.get("replayed"):
+        msg = "Kirjaus oli jo tallentunut CRM:ään (sama painallus), uutta ei tehty."
+    elif sub is not None:
+        msg = (f"Tuuraaja {names.get(sub, '?')} kirjattu käynnille {search.fi_short(day)}, "
+               f"ja kohdekortti on jaettu hänelle.")
+    else:
+        msg = f"Käynti {search.fi_short(day)} kirjattu avoimeksi tehtäväksi."
+    request.session["notice"] = msg
+    return {"ok": True, "message": msg, "replayed": bool(res.get("replayed"))}
 
 
 @router.get("/varaukset", response_class=HTMLResponse)
@@ -234,7 +356,7 @@ def phase_options(q: Query) -> list[dict]:
     for ph in range(step):
         weeks = [iso_week(q.first_monday + timedelta(weeks=ph + step * k)) for k in range(3)]
         if step == 1:
-            label = "joka viikko"
+            label = "viikoittain"
         elif step == 2:
             label = f"{'AB'[ph]}-viikot, vk {weeks[0]}…"
         else:
@@ -251,7 +373,7 @@ async def load(request: Request, q: Query) -> Snapshot:
 def describe(q: Query) -> str:
     return (f"{service_label(q.service, short=True).capitalize()} · {config.AREAS[q.area][0]} · "
             f"{RHYTHM_TEXT[q.rhythm]} · {q.duration_min / 60:g} h · "
-            f"sopimusjakso {q.horizon_months} kk ({config.HORIZONS[q.horizon_months]} vk alkaen "
+            f"tarkistettu {q.horizon_months} kk ({config.HORIZONS[q.horizon_months]} vk alkaen "
             f"{search.fi_short(q.first_monday)})")
 
 
@@ -323,6 +445,11 @@ def candidate_json(ev: search.CandidateEval, plan: search.SubstitutePlan | None)
     contract_warning = (f"Määräaikainen sopimus päättyy {search.fi_date(ev.cleaner.end)}: {n_end} käyntiä jää "
                         f"ilman vakiotekijää. Valitse toinen tekijä tai sovi jatkosta tietoisesti."
                         if n_end else None)
+    # Varaus jatkuu toistaiseksi: tiedossa oleva määräaikaisen sopimuksen loppu jakson jälkeen kerrotaan heti.
+    last = ev.weeks[-1].date if ev.weeks else None
+    after_warning = (f"Määräaikainen sopimus päättyy {search.fi_date(ev.cleaner.end)}, tarkistusjakson jälkeen. "
+                     f"Varaus jatkuu toistaiseksi, joten silloin tarvitaan uusi vakiotekijä."
+                     if ev.cleaner.end is not None and last is not None and ev.cleaner.end >= last else None)
     sub_people: dict[int, dict] = {}
     for d, c in (plan.assignments if plan else []):
         sub_people.setdefault(c.id, {"id": c.id, "name": c.name, "version": c.version, "dates": []})
@@ -332,6 +459,7 @@ def candidate_json(ev: search.CandidateEval, plan: search.SubstitutePlan | None)
         "id": ev.cleaner.id, "name": ev.cleaner.name, "version": ev.cleaner.version, "score": round(ev.score, 1),
         "full": ev.full, "covered": ev.covered, "total": ev.total, "notes": ev.notes,
         "start_warning": start_warning, "contract_warning": contract_warning,
+        "contract_after_warning": after_warning,
         "contract_gap_reason": gap.reason if gap else None,
         "weeks": [_week_json(w, subs) for w in ev.weeks],
         "missing": sum(1 for w in ev.weeks if not w.ok),
@@ -339,6 +467,7 @@ def candidate_json(ev: search.CandidateEval, plan: search.SubstitutePlan | None)
                         for d, c in (plan.assignments if plan else [])],
         "sub_people": list(sub_people.values()),
         "uncovered": [search.fi_short(d) for d in (plan.uncovered if plan else [])],
+        "later_conflict": ev.later_conflict.isoformat() if ev.later_conflict else None,
     }
 
 
@@ -371,6 +500,75 @@ def _cell_params(request: Request, q: Query) -> tuple[int, int]:
     return wd, st
 
 
+def _parse_time(text: str) -> int:
+    """"8:00", "08.30" tai minuutit ("480") → minuutit keskiyöstä."""
+    text = text.strip()
+    if text.isdigit():
+        return int(text)
+    h, m = text.replace(".", ":").split(":")
+    return int(h) * 60 + int(m)
+
+
+@router.get("/api/jatkuvuus")
+async def api_continuity(request: Request):
+    """Jatkuvuustarkistus toistuvalle ajalle, liitettäväksi tilaussovellukseen tai ERP:hen.
+
+    Parametrit: alue, paiva (ensimmäinen käynti, YYYY-MM-DD), aloitus (8:00), kesto (min),
+    vali (käyntiväli viikkoina: 1, 2 tai 4), jakso (tarkistusjakso kk: 1, 3, 6, 12) sekä valinnaiset
+    palvelu, ikkunat ja lemmikit. Palauttaa jokaiselle soveltuvalle tekijälle kattavuuden, puuttuvat
+    viikot syineen ja tuuraajaehdotuksen. Logiikka on sama kuin kalenterin ruudussa (search.py)."""
+    require_api_user(request)
+    p = request.query_params
+    try:
+        area, first = p["alue"], date.fromisoformat(p["paiva"])
+        start, dur, step, months = _parse_time(p["aloitus"]), int(p["kesto"]), int(p["vali"]), int(p["jakso"])
+    except (KeyError, ValueError):
+        return _bad("Parametrit: alue, paiva (YYYY-MM-DD), aloitus (esim. 8:00), kesto (min), vali (1, 2 tai 4 vk) "
+                    "ja jakso (1, 3, 6 tai 12 kk).")
+    problems = []
+    if area not in config.AREAS:
+        problems.append("tuntematon alue")
+    if first.weekday() > 4:
+        problems.append("ensimmäinen käynti ei ole arkipäivä")
+    if first < today_local():
+        problems.append("ensimmäinen käynti on menneisyydessä")
+    if not (60 <= dur <= 240 and dur % 15 == 0) or start % 15 or start + dur > 24 * 60:
+        problems.append("aloituksen ja keston pitää olla 15 minuutin tarkkuudella ja saman päivän aikana")
+    if step not in (1, 2, 4):
+        problems.append("käyntivälin pitää olla 1, 2 tai 4 viikkoa")
+    if months not in config.HORIZONS:
+        problems.append("jakson pitää olla 1, 3, 6 tai 12 kk")
+    if problems:
+        return _bad("Tarkista: " + ", ".join(problems) + ".")
+    truthy = ("1", "true", "on")
+    service = config.recurring_service(p.get("palvelu"))
+    q = Query(area=area, rhythm={1: 4, 2: 2, 4: 1}[step], phase=0, duration_min=dur, horizon_months=months,
+              first_monday=monday_of(first), windows=p.get("ikkunat") in truthy,
+              pets=config.SERVICES[service]["env"] == "koti" and p.get("lemmikit") in truthy, service=service)
+    try:
+        snap = await load(request, q)
+    except CrmError as e:
+        return crm_error(e)
+    wd = first.weekday()
+    ld = search.build_load(snap.bookings, q.first_monday, config.HORIZONS[months])
+    by_c = search.absences_by_cleaner(snap.absences)
+    evals = [search.evaluate_candidate(c, q, wd, start, ld, by_c) for c in snap.cleaners]
+    usable = sorted((e for e in evals if e.static_reason is None),
+                    key=lambda e: (e.later_conflict is not None, not e.full, -e.score))
+    dates = search.visit_dates(q, wd)
+    return {
+        "query": {"alue": area, "paiva": first.isoformat(), "aloitus": config.fmt_time(start), "kesto": dur,
+                  "vali": step, "jakso": months, "palvelu": service},
+        "visits": [d.isoformat() for d in dates],
+        "checked_until": dates[-1].isoformat(),
+        "booking_continues": "toistaiseksi",
+        "cleaners": [candidate_json(e, search.suggest_substitutes(e, snap.cleaners, q, wd, start, ld, by_c)
+                                    if not e.full else None) for e in usable],
+        "excluded": [{"id": e.cleaner.id, "name": e.cleaner.name, "reason": search.REASON_TEXT[e.static_reason]}
+                     for e in evals if e.static_reason is not None],
+    }
+
+
 @router.get("/api/ruutu")
 async def api_cell(request: Request):
     require_api_user(request)
@@ -386,7 +584,7 @@ async def api_cell(request: Request):
         "cell": cell_json(cell, q.duration_min),
         "title": f"{config.WEEKDAY_NAMES[wd]} {config.time_range(st, q.duration_min)}",
         "subtitle": f"{RHYTHM_TEXT[q.rhythm]} · ensimmäinen käynti {search.fi_short(dates[0])} (vk {iso_week(dates[0])})"
-                    f" · {len(dates)} käyntiä {q.horizon_months} kk:n sopimusjaksolla",
+                    f" · {len(dates)} käyntiä {q.horizon_months} kk:n tarkistusjaksolla (varaus jatkuu toistaiseksi)",
         "first_date": dates[0].isoformat(),
         "service": service_json(q),
         "candidates": [candidate_json(ev, plans[ev.cleaner.id]) for ev in cell.candidates],
@@ -497,8 +695,8 @@ async def api_book(request: Request):
                       "area_m2": area_m2, "message": fields["message"]},
         "cleaner_id": cid, "weekday": wd, "start_min": st, "duration_min": q.duration_min,
         "step_weeks": config.RHYTHMS[q.rhythm], "first_date": dates[0].isoformat(),
-        # Varaus tehdään valitulle sopimusjaksolle: viimeinen käynti on jakson viimeinen käyntipäivä.
-        "end_date": dates[-1].isoformat(),
+        # Varaus jatkuu toistaiseksi (ei end_datea). Saatavuus on tarkistettu valitulle jaksolle, ja CRM
+        # tarkistaa päällekkäisyyden muiden varausten kanssa ilman ylärajaa.
         "substitutions": [{"date": d.isoformat(), "cleaner_id": c} for d, c in subs_in],
         "gaps": gaps, **acks,
         # Versiot, jotka käyttäjä näki ruudun tiedoissa (ei juuri haettuja), jotta väliin tullut muutos huomataan.
@@ -509,15 +707,22 @@ async def api_book(request: Request):
         res = await crm(request).create_booking(payload)
     except CrmConflict as e:
         names = ", ".join(sorted({c["name"] for c in e.conflicts if c.get("name")}))
-        what = ("Tekijällä on jo käynti samaan aikaan" if e.kind == "overlap"
-                else "Kalenteri on muuttunut sen jälkeen, kun haku tehtiin")
+        if e.kind == "overlap":
+            day = date.fromisoformat(min(c["date"] for c in e.conflicts))
+            later = day > dates[-1]
+            what = (f"Tekijällä on jo käynti samaan aikaan {search.fi_date(day)} alkaen"
+                    + (" eli tarkistetun jakson jälkeen. Varaus jatkuisi toistaiseksi, joten se törmäisi"
+                       " myöhemmin toiseen asiakkaaseen" if later else ""))
+        else:
+            what = "Kalenteri on muuttunut sen jälkeen, kun haku tehtiin"
         return JSONResponse({"error": f"{what} ({names}). Tilanne haettiin uudelleen: tarkista valinta.",
                              "conflict": True, "changed": names}, status_code=409)
     except CrmError as e:
         return crm_error(e)
     who = next(c.name for c in snap.cleaners if c.id == cid)
     n_open = res.get("open_tasks", 0)
-    msg = (f"Varattu ({service_label(q.service, short=True)}): {cell_label(wd, st, q.duration_min)}, {RHYTHM_TEXT[q.rhythm]} {search.fi_short(dates[0])}–{search.fi_short(dates[-1])}, "
+    msg = (f"Varattu ({service_label(q.service, short=True)}): {cell_label(wd, st, q.duration_min)}, {RHYTHM_TEXT[q.rhythm]} alkaen {search.fi_short(dates[0])}, jatkuu toistaiseksi "
+           f"(saatavuus tarkistettu {search.fi_date(dates[-1])} asti), "
            f"vakiotekijä {who}" + (f", tuuraajia {len(subs_in)} käynnille" if subs_in else "")
            + (f", {n_open} käyntiä avoimina tehtävinä" if n_open else "") + ".")
     if res.get("replayed"):

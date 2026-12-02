@@ -192,7 +192,7 @@
       if (c.nearest) {
         html += `<p>Lähin vihreä vaihtoehto: <button type="button" class="chip go" data-wd="${c.nearest.weekday}" data-s="${c.nearest.start}">${esc(c.nearest.label)} →</button></p>`;
       } else {
-        html += `<p class="muted">Tällä sopimusjaksolla ei ole vihreää ruutua. Kokeile lyhyempää jaksoa tai keltaista ruutua tuuraajan kanssa.</p>`;
+        html += `<p class="muted">Tällä tarkistusjaksolla ei ole vihreää ruutua. Kokeile lyhyempää jaksoa tai keltaista ruutua tuuraajan kanssa.</p>`;
       }
     } else {
       html += c.status === "yellow"
@@ -229,6 +229,7 @@
       <ul class="notes">${k.notes.map((n) => `<li${n.startsWith("ensikäynnin") ? ' class="alert"' : ""}>${esc(n)}</li>`).join("")}</ul>`;
     if (k.start_warning) h += `<p class="warn">⚠ ${esc(k.start_warning)}</p>`;
     if (k.contract_warning) h += `<p class="warn">⚠ ${esc(k.contract_warning)}</p>`;
+    if (k.contract_after_warning) h += `<p class="warn">⚠ ${esc(k.contract_after_warning)}</p>`;
     if (!k.full) {
       h += weeksHTML(k);
       h += `<ul class="miss small">` + missing.map((w) => {
@@ -277,6 +278,7 @@
       <label>Viesti tekijälle <textarea name="message" rows="2" maxlength="1000" placeholder="esim. hälytys, avaimet, aukioloajat"></textarea></label>` : "";
     slot.innerHTML = `<form class="book" novalidate>
       <h4>${business ? "Yrityksen tiedot ja kohdekortti" : "Asiakkaan tiedot ja kohdekortti"}</h4>
+      <p class="small muted">Varaus jatkuu toistaiseksi. Saatavuus on tarkistettu valitulle jaksolle (${esc(params().janne)} kk), ja CRM tarkistaa päällekkäisyydet myös sen jälkeen.</p>
       <label>${business ? "Yritys" : "Nimi"} * <input name="name" required maxlength="120" autocomplete="off"></label>
       <div class="row2"><label>Osoite <input name="address" maxlength="200" autocomplete="off"></label>
       <label>Puhelin <input name="phone" maxlength="40" inputmode="tel" autocomplete="off"></label></div>
@@ -285,6 +287,7 @@
       <label>Älä tee <textarea name="dont" rows="2" maxlength="1000" placeholder="esim. älä siirrä työpöydän papereita"></textarea></label>${businessFields}
       ${k.substitutes.length ? `<label class="check"><input type="checkbox" name="subs" ${useSubs ? "checked" : ""}> Tuuraajat ehdotuksen mukaan (${k.substitutes.length} käyntiä)</label>` : ""}
       ${k.start_warning ? `<label class="check warnbox"><input type="checkbox" name="ack_start"> Vahvistan: vakiotekijä aloittaa myöhemmin, ensimmäiset käynnit hoitaa joku muu</label>` : ""}
+      ${k.contract_after_warning ? `<p class="warn">⚠ ${esc(k.contract_after_warning)}</p>` : ""}
       ${k.contract_warning ? `<label class="check warnbox"><input type="checkbox" name="ack_contract"> Sovin jatkosta tietoisesti: sopimuksen päättymisen jälkeen tekijä sovitaan erikseen</label>` : ""}
       <div class="uncovered"></div>
       <p class="err small" role="alert" hidden></p>

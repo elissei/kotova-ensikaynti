@@ -1,9 +1,10 @@
-"""Ulkoisen arvion löydökset: päällekkäisyys jakson jälkeen, avoimen käynnin kuormitus ja HTML-escape."""
+"""Ulkoisten arvioiden löydökset: toistaiseksi jatkuvan varauksen päällekkäisyys ilman ylärajaa,
+avoimen käynnin kuormitus, HTML-escape ja termit käyttöliittymässä."""
 from datetime import date, timedelta
 
 from app import adapter, clock, search
-from app.adapter import CrmError
-from tests.conftest import AUTH, login
+from app.adapter import CrmConflict, CrmError
+from tests.conftest import AUTH, login, page_csrf
 from tests.test_search import F, MORNING, WED, booking, cleaner, evaluate
 
 
@@ -15,11 +16,18 @@ def _people(client):
     return {c["name"]: c for c in client.get("/crm/api/cleaners", headers=AUTH).json()["cleaners"]}
 
 
-def _post(client, who: str, first: str, end: str, **kw):
-    c = _people(client)[who]
+def _post(client, who: str, first: str, end: str | None = None, subs: dict | None = None, **kw):
+    """Varaus suoraan CRM:ään. subs: {päivä: tuuraajan nimi}."""
+    ppl = _people(client)
+    c = ppl[who]
+    versions = {str(c["id"]): c["version"]}
+    substitutions = []
+    for d, name in (subs or {}).items():
+        versions[str(ppl[name]["id"])] = ppl[name]["version"]
+        substitutions.append({"date": d, "cleaner_id": ppl[name]["id"]})
     body = {"customer": {"name": "Arvio Testinen", "area": "ita-helsinki"}, "cleaner_id": c["id"],
             "weekday": 2, "start_min": 480, "duration_min": 180, "step_weeks": 2, "first_date": first,
-            "end_date": end, "expected_versions": {str(c["id"]): c["version"]}}
+            "end_date": end, "expected_versions": versions, "substitutions": substitutions}
     body.update(kw)
     return client.post("/crm/api/bookings", headers=AUTH, json=body)
 
@@ -48,32 +56,77 @@ def _collisions(client, cleaner_id: int) -> list[str]:
     return out
 
 
-# ------------------------------------------------------------------ 1. päällekkäisyys tarkistusjakson jälkeen
+# ------------------------------------------------------------------ 1. toistaiseksi jatkuva varaus
 
-def test_booking_cannot_overlap_a_later_starting_booking_after_its_check_period(client):
+def test_booking_continues_indefinitely_and_later_starting_booking_blocks_it(client):
     sari = _people(client)["Sari Laaksonen"]
-    # Kesäkuussa (26 vk päästä) alkava varaus samaan aikaan.
-    r = _post(client, "Sari Laaksonen", _wed(26), _wed(50))
+    r = _post(client, "Sari Laaksonen", _wed(26))                     # kesäkuussa alkava, toistaiseksi
     assert r.status_code == 201, r.text
-    # Tammikuussa alkava varaus, jonka jakso päättyy maaliskuussa: hyväksytään, mutta se ei saa jatkua kesäkuuhun.
-    r = _post(client, "Sari Laaksonen", _wed(0), _wed(10))
-    assert r.status_code == 201, r.text
-    b = client.get(f"/crm/api/bookings/{r.json()['booking_id']}", headers=AUTH).json()
-    assert b["end_date"] == _wed(10)
-    assert _collisions(client, sari["id"]) == []
-    # Jos jakso ulottuisi kesäkuun varauksen päälle, CRM hylkää sen.
-    r = _post(client, "Sari Laaksonen", _wed(0), _wed(30))
+    assert client.get(f"/crm/api/bookings/{r.json()['booking_id']}", headers=AUTH).json()["end_date"] is None
+    # Tammikuussa alkava toistaiseksi jatkuva varaus törmäisi kesäkuussa: hylätään, ja päivä kerrotaan.
+    r = _post(client, "Sari Laaksonen", _wed(0))
     assert r.status_code == 409 and r.json()["kind"] == "overlap"
+    assert r.json()["conflicts"][0]["date"] == _wed(26) and _wed(26) in r.json()["detail"]
+    # Eri aloitus, mutta ajallisesti päällekkäin (9.30–11.00 vs. 8–11).
+    r = _post(client, "Sari Laaksonen", _wed(0), start_min=9 * 60 + 30, duration_min=90)
+    assert r.status_code == 409 and r.json()["conflicts"][0]["date"] == _wed(26)
+    # Peräkkäinen aika (7–8, päättyy kun toinen alkaa) ja eri pariteetti (B-viikot) mahtuvat.
+    assert _post(client, "Sari Laaksonen", _wed(0), start_min=7 * 60, duration_min=60).status_code == 201
+    assert _post(client, "Sari Laaksonen", _wed(1)).status_code == 201
+    # Integraatio voi antaa päättymispäivän: ennen kesäkuuta päättyvä mahtuu.
+    assert _post(client, "Sari Laaksonen", _wed(0), _wed(24)).status_code == 201
+    assert _collisions(client, sari["id"]) == []
 
 
-def test_booking_needs_valid_end_date(client):
-    r = _post(client, "Sari Laaksonen", _wed(4), _wed(2))
-    assert r.status_code == 422                               # loppu ennen alkua
-    c = _people(client)["Sari Laaksonen"]
-    r = client.post("/crm/api/bookings", headers=AUTH, json={
-        "customer": {"name": "X", "area": "ita-helsinki"}, "cleaner_id": c["id"], "weekday": 2, "start_min": 480,
-        "duration_min": 180, "step_weeks": 2, "first_date": _wed(0), "expected_versions": {str(c["id"]): c["version"]}})
-    assert r.status_code == 422                               # päättymispäivä puuttuu
+def test_end_date_is_optional_but_validated(client):
+    assert _post(client, "Sari Laaksonen", _wed(4), _wed(2)).status_code == 422          # loppu ennen alkua
+    assert _post(client, "Sari Laaksonen", _wed(0), _wed(200)).status_code == 422        # yli kaksi vuotta
+
+
+def test_first_common_visit_is_exception_but_later_visit_collides(client):
+    assert _post(client, "Laura Salminen", _wed(0)).status_code == 201                  # joka 2. vk
+    r = _post(client, "Laura Salminen", _wed(0), step_weeks=4, acknowledge_uncovered=True,
+              gaps=[{"date": _wed(0), "reason_code": "poissa", "reason": "vapaapäivä"}])
+    assert r.status_code == 409 and r.json()["conflicts"][0]["date"] == _wed(4)
+
+
+def test_substitution_frees_main_cleaner_but_books_substitute(client):
+    r = _post(client, "Laura Salminen", _wed(0), subs={_wed(2): "Sari Laaksonen"},
+              gaps=[{"date": _wed(2), "reason_code": "poissa", "reason": "vapaapäivä"}])
+    assert r.status_code == 201, r.text
+    # Laura on vapaa tuurattuna päivänä, Sari on varattu.
+    assert _post(client, "Laura Salminen", _wed(2), _wed(2)).status_code == 201
+    r = _post(client, "Sari Laaksonen", _wed(2), _wed(2))
+    assert r.status_code == 409 and r.json()["conflicts"][0]["date"] == _wed(2)
+
+
+def test_search_excludes_cleaner_who_would_collide_after_checked_period(client):
+    login(client)
+    q = {"alue": "ita-helsinki", "rytmi": "2", "vaihe": "0", "kesto": "180", "janne": "3"}
+    names = [c["name"] for c in client.get("/api/ruutu", params={**q, "pv": 2, "alku": 480}).json()["candidates"]]
+    assert "Sari Laaksonen" in names
+    assert _post(client, "Sari Laaksonen", _wed(30)).status_code == 201          # alkaa 3 kk:n jakson jälkeen
+    after = client.get("/api/ruutu", params={**q, "pv": 2, "alku": 480}).json()
+    assert "Sari Laaksonen" not in [c["name"] for c in after["candidates"]]
+    assert after["cell"]["count"] == len(names) - 1
+
+
+def test_web_tells_when_overlap_is_after_checked_period(client, monkeypatch):
+    login(client)
+    tok = page_csrf(client)
+    q = {"alue": "ita-helsinki", "rytmi": "2", "vaihe": "0", "kesto": "180", "janne": "3"}
+    cell = client.get("/api/ruutu", params={**q, "pv": 2, "alku": 480}).json()
+    best = cell["candidates"][0]
+
+    async def overlap(self, payload, retries=1):
+        raise CrmConflict("päällekkäin", [{"cleaner_id": best["id"], "name": best["name"], "date": _wed(40)}],
+                          "overlap")
+
+    monkeypatch.setattr(adapter.CrmClient, "create_booking", overlap)
+    r = client.post("/api/varaa", headers={"X-CSRF-Token": tok}, json={
+        "query": q, "weekday": 2, "start": 480, "cleaner_id": best["id"],
+        "versions": {str(best["id"]): best["version"]}, "customer": {"name": "Viesti Testinen"}})
+    assert r.status_code == 409 and "tarkistetun jakson jälkeen" in r.json()["error"]
 
 
 # ------------------------------------------------------------------ 2. avoin käynti ei kuormita vakiotekijää
@@ -90,7 +143,7 @@ def test_uncovered_visit_does_not_reserve_main_cleaner_in_search():
 
 def test_uncovered_visit_does_not_block_main_cleaner_in_crm(client):
     laura = _people(client)["Laura Salminen"]
-    r = _post(client, "Laura Salminen", _wed(0), _wed(10), acknowledge_uncovered=True,
+    r = _post(client, "Laura Salminen", _wed(0), acknowledge_uncovered=True,
               gaps=[{"date": _wed(2), "reason_code": "poissa", "reason": "vapaapäivä"}])
     assert r.status_code == 201, r.text
     listed = next(b for b in client.get("/crm/api/bookings", headers=AUTH).json()["bookings"]
@@ -119,8 +172,9 @@ def test_crm_error_text_is_escaped_in_html(client, monkeypatch):
         assert r.status_code == 404 and "<script>" not in r.text and "&lt;script&gt;" in r.text
 
 
-def test_weekly_rhythm_labels_are_explicit(client):
+def test_rhythm_and_period_labels_are_explicit(client):
     login(client)
     page = client.get("/").text
-    assert "joka 4. viikko" in page and "joka 2. viikko" in page and "Sopimusjakso" in page
-    assert "krt/kk" not in page
+    assert "viikoittain" in page and "joka 2. viikko" in page and "joka 4. viikko" in page
+    assert "Tarkistusjakso" in page and "jatkuu toistaiseksi" in page
+    assert "krt/kk" not in page and "Sopimusjakso" not in page

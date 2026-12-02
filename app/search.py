@@ -1,7 +1,7 @@
 """Hakulogiikka: puhtaita funktioita, joilla ei ole tietokanta- eikä HTTP-riippuvuuksia.
 
 Kulku:
-1. `visit_dates` laskee rytmin ja aloitusviikon perusteella sopimusjakson käyntipäivät.
+1. `visit_dates` laskee rytmin ja aloitusviikon perusteella tarkistusjakson käyntipäivät.
 2. `evaluate_candidate` tarkistaa yhden tekijän kovat ehdot jokaiselta käyntiviikolta
    ja laskee kattavuuden ja pisteet.
 3. `evaluate_cell` kokoaa ruudun värin, luvun ja punaisen ruudun syyn.
@@ -17,6 +17,7 @@ from datetime import date, timedelta
 
 from . import config
 from .domain import Absence, Booking, Cleaner, Query
+from .recurrence import Series, first_collision
 
 # Syykoodit ja niiden tekstit
 REASON_TEXT = {
@@ -32,7 +33,7 @@ REASON_TEXT = {
     "varattu": "aika varattu",
     "tunnit": "tuntitoive täynnä",
 }
-ABSENCE_TEXT = {"vuosiloma": "kesäloma", "talviloma": "talviloma", "vapaa": "vapaapäivä"}
+ABSENCE_TEXT = {"vuosiloma": "kesäloma", "talviloma": "talviloma", "vapaa": "vapaapäivä", "loma": "loma"}
 CONTRACT_REASONS = ("sopimus", "ei_aloittanut")
 
 
@@ -84,15 +85,26 @@ class Load:
     busy: dict[int, dict[date, list[tuple[int, int]]]] = field(
         default_factory=lambda: defaultdict(lambda: defaultdict(list)))
     hours: dict[int, dict[date, float]] = field(default_factory=lambda: defaultdict(lambda: defaultdict(float)))
+    # Voimassa olevat varaukset sarjoina myöhempiä törmäyksiä varten, avaimena (viikonpäivä, tekijä):
+    # tekijä on sarjan vakiotekijä tai jonkin käynnin tuuraaja. Arvo: (alku, loppu, sarja).
+    series: dict[tuple[int, int], list[tuple[int, int, Series]]] = field(default_factory=lambda: defaultdict(list))
 
     def is_busy(self, cleaner_id: int, d: date, start: int, duration_min: int) -> bool:
         return any(config.overlaps(start, start + duration_min, s, e)
                    for s, e in self.busy.get(cleaner_id, {}).get(d, ()))
 
 
+def as_series(b: Booking) -> Series:
+    return Series(b.first_date, b.step_weeks, b.end_date, b.cleaner_id, frozenset(b.gap_dates),
+                  tuple((s.date, s.cleaner_id) for s in b.substitutions))
+
+
 def build_load(bookings: list[Booking], first_monday: date, weeks: int) -> Load:
     load = Load()
     for b in bookings:
+        ser = as_series(b)
+        for who in {b.cleaner_id} | {x.cleaner_id for x in b.substitutions}:
+            load.series[(b.weekday, who)].append((b.start_min, b.start_min + b.duration_min, ser))
         for i in range(weeks):
             d = first_monday + timedelta(weeks=i, days=b.weekday)
             if b.occurs_on(d):
@@ -171,6 +183,9 @@ class CandidateEval:
     score: float = 0.0
     deficit_h: float = 0.0
     notes: list[str] = field(default_factory=list)
+    # Varaus jatkuu toistaiseksi: ensimmäinen päivä tarkistetun jakson jälkeen, jona tekijällä on jo
+    # toinen asiakas samaan aikaan. Silloin tekijää ei voi luvata vakiotekijäksi.
+    later_conflict: date | None = None
 
     @property
     def total(self) -> int:
@@ -190,11 +205,13 @@ class CandidateEval:
 
     @property
     def full(self) -> bool:
-        return self.static_reason is None and self.total > 0 and self.covered == self.total
+        return (self.static_reason is None and self.later_conflict is None and self.total > 0
+                and self.covered == self.total)
 
     @property
     def partial(self) -> bool:
-        return self.static_reason is None and not self.full and self.coverage >= config.MIN_PARTIAL_COVERAGE
+        return (self.static_reason is None and self.later_conflict is None and not self.full
+                and self.coverage >= config.MIN_PARTIAL_COVERAGE)
 
     @property
     def contract_gap(self) -> WeekStatus | None:
@@ -227,6 +244,20 @@ def weighted_coverage(weeks: list[WeekStatus], first_monday: date) -> float:
     return sum(visit_weight(w.date, first_monday) for w in weeks if w.ok) / total if total else 0.0
 
 
+def later_conflict(c: Cleaner, q: Query, weekday: int, start: int, weeks: list[WeekStatus],
+                   load: Load) -> date | None:
+    """Törmääkö toistaiseksi jatkuva varaus tekijän muihin varauksiin tarkistetun jakson jälkeen.
+    Jakson puuttuvat viikot ovat aukkoja (tuuraaja tai avoin), sen jälkeen tekijä on vakiotekijä."""
+    if not weeks:
+        return None
+    cand = Series(weeks[0].date, step_weeks(q.rhythm), None, c.id,
+                  frozenset(w.date for w in weeks if not w.ok))
+    hits = [d for s0, e0, ser in load.series.get((weekday, c.id), ())
+            if config.overlaps(start, start + q.duration_min, s0, e0)
+            and (d := first_collision(cand, ser)) is not None and d > weeks[-1].date]
+    return min(hits) if hits else None
+
+
 def evaluate_candidate(c: Cleaner, q: Query, weekday: int, start: int, load: Load,
                        absences: dict[int, list[Absence]]) -> CandidateEval:
     reason, km, minutes = static_check(c, q, weekday, start)
@@ -237,6 +268,7 @@ def evaluate_candidate(c: Cleaner, q: Query, weekday: int, start: int, load: Loa
     for d in visit_dates(q, weekday):
         r, detail = week_check(c, d, start, q.duration_min, load, own)
         ev.weeks.append(WeekStatus(d, r is None, r, detail))
+    ev.later_conflict = later_conflict(c, q, weekday, start, ev.weeks, load)
 
     s = config.SCORE
     dur_h = q.duration_min / 60
@@ -309,6 +341,12 @@ def _red_reason(evals: list[CandidateEval], q: Query) -> tuple[str, list[str]]:
     filtered = len(suitable) < len(in_range)
     lines = ([f"Sopimukseen kuuluu {env}: {len(suitable)} alueen tekijää, kaikki estyneitä."] if filtered else [])
     for e in sorted(eligible, key=lambda e: -e.covered):
+        would_fit = e.total > 0 and (e.covered == e.total or e.coverage >= config.MIN_PARTIAL_COVERAGE)
+        if e.later_conflict is not None and would_fit:
+            groups["varattu"] += 1
+            lines.append(f"{e.cleaner.name}: {e.covered}/{e.total} käyntiä, mutta toinen asiakas samaan aikaan "
+                         f"{fi_date(e.later_conflict)} alkaen (varaus jatkuisi toistaiseksi)")
+            continue
         r = e.dominant_reason or "varattu"
         groups[{"sopimus": "sopimus", "ei_aloittanut": "aloitus", "tunnit": "varattu"}.get(r, r)] += 1
         first = next((w for w in e.weeks if w.reason == r), None)
@@ -372,14 +410,15 @@ class SubstitutePlan:
 
 
 def suggest_substitutes(target: CandidateEval, cleaners: list[Cleaner], q: Query, weekday: int, start: int,
-                        load: Load, absences: dict[int, list[Absence]]) -> SubstitutePlan:
+                        load: Load, absences: dict[int, list[Absence]],
+                        include_contract: bool = False) -> SubstitutePlan:
     """Ehdottaa tuuraajat viikoille, joilla vakiotekijä on poissa tai varattu.
 
     Samat kovat ehdot kuin vakiotekijälle. Sama tuuraaja mahdollisimman monelle viikolle,
     jotta asiakkaan luona ei käy joka kerta uusi ihminen. Määräaikaisen sopimuksen
     päättymisen jälkeisiä viikkoja ei tuurata: niistä päätetään erikseen.
     """
-    missing = [w.date for w in target.weeks if not w.ok and w.reason != "sopimus"]
+    missing = [w.date for w in target.weeks if not w.ok and (include_contract or w.reason != "sopimus")]
     pool = []
     for c in cleaners:
         if c.id == target.cleaner.id:
@@ -405,3 +444,85 @@ def suggest_substitutes(target: CandidateEval, cleaners: list[Cleaner], q: Query
         pool = [p for p in pool if p[0].id != c.id]
     assignments.sort(key=lambda a: a[0])
     return SubstitutePlan(assignments, sorted(remaining))
+
+
+# ------------------------------------------------------------------ aukkojen ennakointi nykyisille asiakkaille
+
+@dataclass
+class VisitGap:
+    """Tuleva käynti, jolla voimassa olevan varauksen vakiotekijä puuttuu."""
+    booking: Booking
+    date: date
+    reason_code: str            # poissa | sopimus | ei_aloittanut | avoin (kirjattu avoin) | tuuraaja (tuuraaja ei pääse)
+    reason: str
+    suggestion: Cleaner | None = None
+
+
+def main_absence(c: Cleaner, d: date, absences: list[Absence]) -> tuple[str, str] | None:
+    """Miksi vakiotekijä puuttuu käynniltä: työsuhde tai poissaolo. Omaa varausta ei tarkisteta (se on tämä)."""
+    if d < c.start:
+        return "ei_aloittanut", f"aloittaa {fi_date(c.start)}"
+    if c.end is not None and d > c.end:
+        return "sopimus", f"määräaikainen päättyy {fi_date(c.end)}"
+    for a in absences:
+        if a.covers(d):
+            return "poissa", ABSENCE_TEXT.get(a.kind, a.kind)
+    return None
+
+
+def upcoming_gaps(cleaners: list[Cleaner], absences: list[Absence], bookings: list[Booking], start: date,
+                  weeks: int) -> list[VisitGap]:
+    """Voimassa olevien varausten tulevat käynnit `weeks` viikon ajalta, joilla vakiotekijä puuttuu, sekä
+    tuuraajaehdotus samoilla kovilla ehdoilla kuin uudessa varauksessa (sama tuuraaja varauksen kaikille
+    aukoille, jos mahdollista)."""
+    by_id = {c.id: c for c in cleaners}
+    by_c = absences_by_cleaner(absences)
+    monday = start - timedelta(days=start.weekday())
+    load = build_load(bookings, monday, weeks + 1)
+    out: list[VisitGap] = []
+    # Varaukset käydään läpi aikajärjestyksessä, jotta aikaisin aukko saa ensimmäisenä ehdotuksen.
+    for b in sorted(bookings, key=lambda b: (b.weekday, b.start_min, b.id)):
+        main = by_id.get(b.cleaner_id)
+        if main is None:
+            continue
+        items: list[VisitGap] = []
+        for i in range(weeks + 1):
+            d = monday + timedelta(weeks=i, days=b.weekday)
+            if d < start or d >= start + timedelta(weeks=weeks) or not b.occurs_on(d):
+                continue
+            sub_id = next((s.cleaner_id for s in b.substitutions if s.date == d), None)
+            if sub_id is not None:
+                # Jo tuurattu: aukko avautuu uudelleen, jos tuuraajalle on tullut poissaolo tai työsuhde ei kata.
+                sub = by_id.get(sub_id)
+                why = main_absence(sub, d, by_c.get(sub_id, [])) if sub else ("poissa", "tuntematon tekijä")
+                if why is not None:
+                    items.append(VisitGap(b, d, "tuuraaja", f"tuuraaja {sub.name if sub else sub_id}: {why[1]}"))
+                continue
+            if d in b.gap_dates:
+                items.append(VisitGap(b, d, "avoin", "avoin tehtävä CRM:ssä, tekijä puuttuu"))
+                continue
+            why = main_absence(main, d, by_c.get(main.id, []))
+            if why is not None:
+                items.append(VisitGap(b, d, why[0], why[1]))
+        if not items:
+            continue
+        service = b.service if b.service in config.SERVICES and config.SERVICES[b.service]["recurring"] \
+            else config.DEFAULT_SERVICE
+        q = Query(area=b.customer_area if b.customer_area in config.AREAS else main.home_area,
+                  rhythm={1: 4, 2: 2, 4: 1}.get(b.step_weeks, 2), phase=0, duration_min=b.duration_min,
+                  horizon_months=1, first_monday=monday, windows=b.windows,
+                  pets=b.pets and config.SERVICES[service]["env"] == "koti", service=service)
+        target = CandidateEval(cleaner=main, static_reason=None, km=0.0, travel_min=0,
+                               weeks=[WeekStatus(g.date, False, g.reason_code, g.reason) for g in items])
+        plan = suggest_substitutes(target, cleaners, q, b.weekday, b.start_min, load, by_c, include_contract=True)
+        chosen = dict(plan.assignments)
+        for g in items:
+            g.suggestion = chosen.get(g.date)
+            if g.suggestion is not None:
+                # Ehdotus varaa tuuraajan tälle ajalle: seuraavat varaukset eivät saa samaa henkilöä
+                # samaan aikaan, eikä hänen viikkotuntitoiveensa ylity ehdotusten summana.
+                load.busy[g.suggestion.id][g.date].append((b.start_min, b.start_min + b.duration_min))
+                load.hours[g.suggestion.id][g.date - timedelta(days=g.date.weekday())] += b.duration_min / 60
+        out += items
+    out.sort(key=lambda g: (g.date, g.booking.start_min, g.booking.id))
+    return out

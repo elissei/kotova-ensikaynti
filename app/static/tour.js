@@ -6,28 +6,22 @@
   const KEY = "ensikaynti-opastus";
   const STEPS = [
     { title: "Valitse palvelu ja kesto",
-      text: "Valitse asiakkaan palvelu, esimerkiksi säännöllinen kotisiivous tai toimistosiivous, ja yhden käynnin kesto. " +
-            "Toimistosiivouksessa kalenteri näyttää vain tekijät, joiden sopimukseen kuuluvat liike- ja toimitilat.",
+      text: "Palvelu määrää, ketkä tekijät soveltuvat (esim. toimistosiivous vain liiketiloihin sopivat).",
       targets: ["#palvelu-wrap", "#kesto-wrap"] },
-    { title: "Valitse jakso ja rytmi",
-      text: "Rytmi kertoo käyntien välin: joka viikko, joka 2. viikko tai joka 4. viikko. Sopimusjakso on aika, " +
-            "jolle varaus tehdään ja jolta vapaat ajat tarkistetaan, esimerkiksi 12 kk. Aloitusviikko valitsee A- tai B-viikot.",
+    { title: "Valitse rytmi ja jakso",
+      text: "Rytmi on käyntien väli. Varaus jatkuu toistaiseksi; saatavuus tarkistetaan valitulle jaksolle.",
       targets: ["#rytmi-wrap", "#janne-wrap", "#vaihe-wrap"] },
-    { title: "Lue värit",
-      text: "Vihreä: tekijä ehtii kaikille käynneille, ja luku kertoo, montako tekijää. Keltainen: vain osalle, " +
-            "puuttuville ehdotetaan tuuraajaa. Punainen: ei varattavissa, ja ruutua napauttamalla näet syyn.",
-      targets: [".legend"] },
-    { title: "Valitse ruutu",
-      text: "Rivit ovat aloitusaikoja tasatunnein ja sarakkeet arkipäiviä. Napauta ruutua, jonka asiakas haluaa.",
-      targets: ["#grid"] },
-    { title: "Katso tekijäehdotus ja varaa",
-      text: "Tähän tulevat sopivat tekijät paremmuusjärjestyksessä perusteluineen. Valitse tekijä, täytä asiakkaan " +
-            "tiedot ja kohdekortti ja varaa. Varaus tallentuu CRM:ään.",
+    { title: "Lue värit ja valitse ruutu",
+      text: "Vihreä: sama tekijä ehtii kaikille käynneille. Keltainen: osa puuttuu, ja niille ehdotetaan tuuraajaa. " +
+            "Punainen: ei varattavissa. Napauta ruutua.",
+      targets: [".gridcard"] },
+    { title: "Katso puutteet ja varaa",
+      text: "Tähän tulevat sopivat tekijät, puuttuvat käynnit syineen ja tuuraajat. Varaus tallentuu CRM:ään.",
       targets: ["#detail"] },
-    { title: "Tarkista tai peru",
-      text: "Tehdyt varaukset -sivulla näet varaukset CRM:stä ja voit perua varauksen. Tämän opastuksen saat " +
-            "uudelleen ?-painikkeesta.",
-      targets: [".navlink"] },
+    { title: "Varaukset ja aukot",
+      text: "Tehdyt varaukset -sivulla voit perua varauksen. Aukot näyttää nykyisten asiakkaiden tulevat käynnit, " +
+            "joilta vakiotekijä puuttuu. Opastuksen saat uudelleen ?-painikkeesta.",
+      targets: ["#nav-varaukset", "#nav-aukot"] },
   ];
 
   let step = 0;

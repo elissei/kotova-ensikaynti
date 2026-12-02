@@ -98,7 +98,10 @@ def to_booking(j: dict) -> Booking:
                    duration_min=j["duration_min"], step_weeks=j["step_weeks"], first_date=_d(j["first_date"]),
                    end_date=_d(j["end_date"]), customer=j.get("customer_name", ""),
                    substitutions=tuple(Substitution(_d(s["date"]), s["cleaner_id"]) for s in j["substitutions"]),
-                   gap_dates=tuple(_d(x) for x in j.get("gap_dates", [])))
+                   gap_dates=tuple(_d(x) for x in j.get("gap_dates", [])),
+                   customer_area=j.get("customer_area", ""), pets=bool(j.get("customer_pets")),
+                   windows=bool(j.get("customer_windows")), service=j.get("service", "kotisiivous"),
+                   version=j.get("version", 0))
 
 
 class CrmClient:
@@ -140,9 +143,11 @@ class CrmClient:
         rng = {"from": start.isoformat(), "to": end.isoformat()}
         try:
             async with self._client() as c:
+                # Varaukset ilman ylärajaa: myös tarkistetun jakson jälkeen alkavat, koska uusi varaus
+                # jatkuu toistaiseksi ja törmäisi niihin myöhemmin.
                 rc, ra, rb = await asyncio.gather(c.get("/crm/api/cleaners"),
                                                   c.get("/crm/api/absences", params=rng),
-                                                  c.get("/crm/api/bookings", params=rng))
+                                                  c.get("/crm/api/bookings", params={"from": start.isoformat()}))
         except httpx.HTTPError:
             raise CrmUnavailable()
         # CRM palauttaa oletuksena vain voimassa olevat; perutut suodatetaan varmuuden vuoksi myös tässä,
@@ -183,6 +188,20 @@ class CrmClient:
                 if i == attempts - 1:
                     raise CrmUnavailable("CRM ei vastannut. Varaus voi olla kesken: yritä uudelleen samalla "
                                          "lomakkeella, niin tuplavarausta ei synny.")
+        raise CrmUnavailable()
+
+    async def record_gap(self, booking_id: int, payload: dict, retries: int = 1) -> dict:
+        """Tuuraus tai avoin tehtävä yhdelle käynnille. Sama uudelleenyritys kuin varauksessa."""
+        attempts = 1 + (retries if payload.get("idempotency_key") else 0)
+        for i in range(attempts):
+            try:
+                async with self._client() as c:
+                    r = await c.post(f"/crm/api/bookings/{booking_id}/substitutions", json=payload)
+                return self._check(r)
+            except httpx.HTTPError:
+                if i == attempts - 1:
+                    raise CrmUnavailable("CRM ei vastannut. Kirjaus voi olla kesken: yritä uudelleen, "
+                                         "niin tuurausta ei kirjata kahdesti.")
         raise CrmUnavailable()
 
     async def cancel_booking(self, booking_id: int, payload: dict, retries: int = 1) -> dict:

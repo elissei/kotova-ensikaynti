@@ -1,5 +1,7 @@
 # Ensikäynnin kalenteri: SUUNNITELMA
 
+> **Alkuperäinen suunnitelma (1.12.2026).** Toteutus on muuttunut tämän jälkeen: kolmen tunnin lohkojen tilalla ovat tasatuntiset aloitukset, ja kehystys ja termit ovat uusia. Ajantasainen kuvaus on README:ssä.
+
 Hyväksytty 1.12.2026. Uusi demo tulee omaan kansioonsa, ja nykyinen `kotova-tyonjohto` jää ennalleen.
 
 **Aikataulu: demon pitää olla valmis huomenna.** Laajuus on mitoitettu yhdelle työpäivälle.

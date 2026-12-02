@@ -81,10 +81,10 @@ DAY_END_MIN = 17 * 60
 START_STEP_MIN = 60
 DURATIONS = [120, 150, 180]
 DEFAULT_DURATION = 180
-# sopimusjakso kk → viikkoja (varaus tehdään tälle jaksolle)
+# tarkistusjakso kk → viikkoja (varaus jatkuu toistaiseksi; saatavuus tarkistetaan tälle jaksolle)
 HORIZONS = {1: 4, 3: 13, 6: 26, 12: 52}
 DEFAULT_HORIZON = 3
-# rytmin koodi → käyntiväli viikkoina: 4 = joka viikko, 2 = joka 2. viikko, 1 = joka 4. viikko
+# rytmin koodi → käyntiväli viikkoina: 4 = viikoittain, 2 = joka 2. viikko, 1 = joka 4. viikko
 # ("1 krt/kk" on siis joka neljäs viikko eli 13 käyntiä vuodessa, ei 12)
 RHYTHMS = {1: 4, 2: 2, 4: 1}
 DEFAULT_RHYTHM = 2

@@ -181,6 +181,7 @@ dialog.confirm h2 { margin-top: 0; font-size: 18px; }
   .facts { grid-template-columns: 90px 1fr; }
 }
 
+.hint { margin: -4px 0 10px; }
 /* palvelu: liiketilan viesti tekijälle rivinvaihtoineen */
 .pre { white-space: pre-wrap; }
 [hidden] { display: none !important; }
@@ -200,9 +201,23 @@ dialog.confirm h2 { margin-top: 0; font-size: 18px; }
 .tour-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tour-nav { display: flex; gap: 8px; }
 .tour-actions button { min-height: 44px; }
-#palvelu-wrap, #kesto-wrap, #rytmi-wrap, #janne-wrap, #vaihe-wrap, .legend, #grid, #detail { scroll-margin-top: 76px; }
+#palvelu-wrap, #kesto-wrap, #rytmi-wrap, #janne-wrap, #vaihe-wrap, .gridcard, #grid, #detail { scroll-margin-top: 76px; }
 @media (max-width: 480px) {
   .nl-long { display: none; }
   .nl-short { display: inline; }
   .tour-card { left: 8px; right: 8px; bottom: 8px; width: auto; }
 }
+
+/* aukkojen ennakointi */
+.seglinks { display: flex; gap: 6px; margin: 6px 0 10px; }
+.seglinks a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid #c9cfc9;
+  border-radius: 8px; color: var(--ink); text-decoration: none; }
+.seglinks a.on { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 600; }
+.gapcard { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.gapcard h2 { font-size: 17px; margin: 0 0 2px; }
+.gaprows { list-style: none; margin: 6px 0 0; padding: 0; }
+.gaprows li { padding: 8px 0; border-top: 1px dashed var(--line); }
+.gr-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 4px; }
+.gr-act button { min-height: 44px; }
+@media (max-width: 480px) { .top .logout { gap: 2px; } .navlink { padding: 0 4px; } }
+.navlink, button.link { min-width: 44px; justify-content: center; }

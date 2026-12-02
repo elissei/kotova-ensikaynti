@@ -24,18 +24,20 @@
         <label><input type="radio" name="rytmi" value="{{ r }}" {% if r == opts.default_rhythm %}checked{% endif %}><span>{{ label }}</span></label>
         {% endfor %}
       </fieldset>
+      <p class="hint small muted">Joka 4. viikko tarkoittaa noin 13 käyntiä vuodessa.</p>
 
       <fieldset class="seg horizon" id="janne-wrap">
-        <legend>Sopimusjakso</legend>
+        <legend>Tarkistusjakso</legend>
         {% for h in opts.horizons %}
         <label><input type="radio" name="janne" value="{{ h }}" {% if h == opts.default_horizon %}checked{% endif %}><span>{{ h }} kk</span></label>
         {% endfor %}
       </fieldset>
+      <p class="hint small muted">Varaus jatkuu toistaiseksi. Saatavuus tarkistetaan valitulle jaksolle.</p>
 
       <label class="full" id="palvelu-wrap">Palvelu
         <select name="palvelu" id="palvelu">
-          {% for code, label, recurring, env in opts.services %}
-          <option value="{{ code }}" data-env="{{ env }}"{% if not recurring %} disabled{% endif %}{% if code == opts.default_service %} selected{% endif %}>{{ label }}{% if not recurring %} – kertaluonteinen, ei demossa{% endif %}</option>
+          {% for code, label, env in opts.services %}
+          <option value="{{ code }}" data-env="{{ env }}"{% if code == opts.default_service %} selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
       </label>
@@ -76,6 +78,6 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="/static/app.js?v=10"></script>
-<script src="/static/tour.js?v=3"></script>
+<script src="/static/app.js?v=12"></script>
+<script src="/static/tour.js?v=4"></script>
 {% endblock %}

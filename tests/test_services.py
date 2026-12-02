@@ -75,10 +75,11 @@ def test_crm_rejects_one_off_service_missing_area_and_wrong_environment(client):
 
 # ------------------------------------------------------------------ komponentti
 
-def test_one_off_service_falls_back_and_is_greyed_out(client):
+def test_one_off_service_is_not_offered_and_falls_back(client):
     login(client)
     page = client.get("/").text
-    assert 'value="muuttosiivous" data-env="koti" disabled' in page and 'value="toimistosiivous"' in page
+    assert 'value="muuttosiivous"' not in page and 'value="kertasiivous"' not in page   # ei demossa
+    assert 'value="toimistosiivous"' in page and 'value="kotisiivous" data-env="koti" selected' in page
     g = client.get("/api/kalenteri", params={**Q, "palvelu": "muuttosiivous"}).json()
     assert g["service"]["code"] == "kotisiivous" and g["title"].startswith("Kotisiivous")
 
