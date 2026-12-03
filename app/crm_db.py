@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS bookings (
     start_min INTEGER NOT NULL,                  -- aloitus minuutteina keskiyöstä (esim. 480 = 8.00)
     duration_min INTEGER NOT NULL, step_weeks INTEGER NOT NULL, first_date TEXT NOT NULL, end_date TEXT,
     service TEXT NOT NULL DEFAULT 'kotisiivous', -- config.SERVICES
+    assessment_date TEXT,                        -- ilmainen arviointikäynti ennen sarjaa (kertakäynti)
+    assessment_start_min INTEGER, assessment_duration_min INTEGER,
     created_at TEXT NOT NULL, source TEXT NOT NULL,
     idempotency_key TEXT UNIQUE,                 -- sama avain → sama varaus (uudelleenyritys)
     main_start TEXT, main_contract_end TEXT,     -- vakiotekijän työsuhde varaushetkellä
@@ -48,10 +50,6 @@ CREATE TABLE IF NOT EXISTS bookings (
 CREATE TABLE IF NOT EXISTS substitutions (
     id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id),
     visit_date TEXT NOT NULL, cleaner_id INTEGER NOT NULL REFERENCES cleaners(id));
--- Aukkojen ennakoinnin kirjaukset (tuuraus tai avoin tehtävä): idempotenssiavain → tulos.
-CREATE TABLE IF NOT EXISTS gap_actions (
-    key TEXT PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id), visit_date TEXT NOT NULL,
-    cleaner_id INTEGER REFERENCES cleaners(id), created_at TEXT NOT NULL);
 -- Käynnit, joilla vakiotekijä ei ole paikalla. covered_by NULL = avoin tehtävä toimistolle.
 CREATE TABLE IF NOT EXISTS booking_gaps (
     id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id),
@@ -75,7 +73,7 @@ CREATE INDEX IF NOT EXISTS ix_subs_booking ON substitutions(booking_id);
 
 # Tietomallin versio (PRAGMA user_version). Jos kanta on luotu vanhemmalla versiolla, se luodaan
 # alusta ja demodata uudelleen (vain demo: ei migraatioita, Render luo datan joka käynnistyksellä).
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 TABLES = ("gap_actions", "substitutions", "booking_gaps", "bookings", "customers", "absences", "cleaners", "meta")
 
 SCHEMA_AFTER = """

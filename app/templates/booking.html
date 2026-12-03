@@ -3,7 +3,7 @@
 {% block mainclass %}narrow wide{% endblock %}
 {% block content %}
 <p class="backlinks"><a href="/" onclick="if (history.length > 1) { history.back(); return false; }">← Takaisin</a>
-  <a href="/">Uusi asiakkuus</a> <a href="/varaukset">Tehdyt varaukset</a> <a href="/aukot">Tulevat aukot</a></p>
+  <a href="/">Uusi asiakkuus</a> <a href="/varaukset">Tehdyt varaukset</a></p>
 <section class="card">
   <h1>Varaus #{{ b.id }} CRM:ssä {% if b.status == "peruttu" %}<span class="badge cancelled">Peruttu</span>{% endif %}</h1>
   <p class="muted small">Tiedot on haettu CRM-rajapinnasta <code>GET /crm/api/bookings/{{ b.id }}</code> komponentin adapterin kautta.</p>
@@ -14,7 +14,8 @@
   <dl class="facts">
     <dt>Palvelu</dt><dd>{{ service }}</dd>
     <dt>Asiakas</dt><dd>{{ b.customer.name }}, {{ b.customer.address or "osoite puuttuu" }} ({{ area }}){% if b.customer.phone %}, {{ b.customer.phone }}{% endif %}</dd>
-    <dt>Aika</dt><dd>{{ when }}, {{ '%g' % (b.duration_min / 60) }} h</dd>
+    <dt>Aika</dt><dd>{{ when }}, {{ b.duration_min | tunnit }}</dd>
+    {% if assessment %}<dt>Arviointikäynti</dt><dd>{{ assessment }}, vakiotekijä käy ennen sarjaa</dd>{% endif %}
     <dt>Vakiotekijä</dt><dd>{{ b.cleaner_name }}</dd>
     <dt>Tuuraajat</dt>
     <dd>{% if b.substitutions %}{% for s in b.substitutions %}{{ s.date | fidate }}: {{ s.cleaner_name }}{% if not loop.last %}; {% endif %}{% endfor %}{% else %}ei tarvita{% endif %}</dd>
@@ -36,6 +37,7 @@
       <b>Älä tee:</b> {{ b.site_card.dont or "–" }}<br>
       {% if b.site_card.area_m2 %}<b>Neliöt:</b> {{ b.site_card.area_m2 }} m²<br>{% endif %}
       {% if b.site_card.message %}<b>Viesti tekijälle:</b> <span class="pre">{{ b.site_card.message }}</span><br>{% endif %}
+      {% if assessment %}<b>Arviointikäynti:</b> {{ assessment }}<br>{% endif %}
       <span class="muted small">Kortti näkyy tekijöille: {{ b.site_card.shared_with | join(", ") }}</span>
     </dd>
   </dl>
@@ -51,10 +53,10 @@
         <dt>Asiakas</dt><dd>{{ b.customer.name }}</dd>
         <dt>Palvelu</dt><dd>{{ service }}</dd>
         <dt>Tekijä</dt><dd>{{ b.cleaner_name }}{% if b.substitutions %} (+ tuuraajat {{ b.substitutions | length }} käynnillä){% endif %}</dd>
-        <dt>Aika</dt><dd>{{ slot }}, {{ '%g' % (b.duration_min / 60) }} h, alkaen {{ first_text }}</dd>
+        <dt>Aika</dt><dd>{{ slot }}, {{ b.duration_min | tunnit }}, alkaen {{ first_text }}</dd>
         <dt>Rytmi</dt><dd>{{ rhythm }}</dd>
       </dl>
-      <p class="small muted">Kaikki tulevat käynnit perutaan ja aika vapautuu kalenteriin. Varaus jää CRM:ään tilaan "peruttu".</p>
+      <p class="small muted">Kaikki tulevat käynnit{% if assessment %} ja arviointikäynti{% endif %} perutaan ja aika vapautuu kalenteriin. Varaus jää CRM:ään tilaan "peruttu".</p>
       <label>Perumisen syy (valinnainen)
         <input type="text" name="reason" maxlength="200" autocomplete="off">
       </label>

@@ -49,7 +49,7 @@
         <label id="kesto-wrap">Käynnin kesto
           <select name="kesto">
             {% for d in opts.durations %}
-            <option value="{{ d }}" {% if d == opts.default_duration %}selected{% endif %}>{{ '%g' % (d / 60) }} h</option>
+            <option value="{{ d }}" {% if d == opts.default_duration %}selected{% endif %}>{{ d | tunnit }}</option>
             {% endfor %}
           </select>
         </label>
@@ -79,6 +79,6 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="/static/app.js?v=12"></script>
-<script src="/static/tour.js?v=5"></script>
+<script src="/static/app.js?v=14"></script>
+<script src="/static/tour.js?v=6"></script>
 {% endblock %}

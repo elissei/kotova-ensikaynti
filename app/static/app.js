@@ -290,6 +290,8 @@
       ${k.contract_after_warning ? `<p class="warn">⚠ ${esc(k.contract_after_warning)}</p>` : ""}
       ${k.contract_warning ? `<label class="check warnbox"><input type="checkbox" name="ack_contract"> Sovin jatkosta tietoisesti: sopimuksen päättymisen jälkeen tekijä sovitaan erikseen</label>` : ""}
       <div class="uncovered"></div>
+      <label class="check"><input type="checkbox" name="assessment" ${draft.assessment ? "checked" : ""}> Aloita ilmaisella arviointikäynnillä (1 h)</label>
+      <p class="small muted assess-note" hidden></p>
       <p class="err small" role="alert" hidden></p>
       <button type="submit" class="primary">Varaa ${esc(k.name)}</button>
     </form>`;
@@ -308,17 +310,33 @@
       FIELDS.forEach((n) => { if (f.elements[n]) draft[n] = f.elements[n].value; });
       if (f.elements.subs) draft.subs = f.elements.subs.checked;
     });
+    const refreshAssessment = () => {
+      const note = f.querySelector(".assess-note");
+      note.hidden = !f.elements.assessment.checked;
+      if (note.hidden) return;
+      // Arviointikäynti: sama viikonpäivä ja kellonaika viikkoa ennen sarjan ensimmäistä käyntiä.
+      const a = new Date(cellData.first_date + "T12:00:00");
+      a.setDate(a.getDate() - 7);
+      const s0 = cellData.cell.start;
+      const hm = (m) => (m % 60 ? `${Math.floor(m / 60)}.${String(m % 60).padStart(2, "0")}` : `${m / 60}`);
+      note.textContent = `Arviointikäynti ${["su", "ma", "ti", "ke", "to", "pe", "la"][a.getDay()]} ${a.getDate()}.${a.getMonth() + 1}. ` +
+        `klo ${hm(s0)}–${hm(s0 + 60)}, ilmainen (0 €). Sama vakiotekijä käy kohteessa ennen sarjaa.` +
+        (a <= new Date() ? " Päivä on jo mennyt: varatessa voit siirtää sarjan alkua tai varata ilman arviointikäyntiä." : "");
+    };
+    refreshAssessment();
     f.addEventListener("change", (e) => {
+      if (e.target.name === "assessment") { draft.assessment = e.target.checked; refreshAssessment(); }
       if (e.target.name === "subs") { draft.subs = e.target.checked; refreshUncovered(); }
     });
     if (opts.focus !== false) f.elements.name.focus();
     f.addEventListener("submit", (e) => { e.preventDefault(); submitBooking(k, f); });
   }
 
-  async function submitBooking(k, f) {
+  async function submitBooking(k, f, opts = {}) {
     const err = f.querySelector(".err");
     const btn = f.querySelector("button[type=submit]");
     const showErr = (t) => { err.textContent = t; err.hidden = false; btn.disabled = false; };
+    f.querySelectorAll(".assess-choices").forEach((x) => x.remove());
     err.hidden = true;
     const el = f.elements;
     if (!el.name.value.trim()) { showErr("Asiakkaan nimi puuttuu."); el.name.focus(); return; }
@@ -339,6 +357,8 @@
       acknowledge_start: !!(el.ack_start && el.ack_start.checked),
       acknowledge_contract: !!(el.ack_contract && el.ack_contract.checked),
       acknowledge_uncovered: !!(el.ack_uncovered && el.ack_uncovered.checked),
+      assessment: !!(el.assessment && el.assessment.checked) && !opts.skipAssessment,
+      assessment_shift: !!opts.shift,
       idempotency_key: formKey,
       customer: { name: el.name.value, address: el.address.value, phone: el.phone.value },
       site_card: { goals: el.goals.value, specifics: el.specifics.value, dont: el.dont.value,
@@ -363,10 +383,28 @@
       await loadCell(cellData.cell.weekday, cellData.cell.start, { quiet: true, message: msg, scroll: true });
       return;
     }
+    if (r.status === 422 && j.assessment_problem) {
+      // Arviointikäynti ei käy: käyttäjä valitsee, jätetäänkö se pois vai siirretäänkö sarjan alkua.
+      showErr(j.error);
+      const choices = document.createElement("div");
+      choices.className = "assess-choices";
+      choices.innerHTML = `<button type="button" class="secondary" data-c="skip">Varaa ilman arviointikäyntiä</button>` +
+        (j.can_shift ? `<button type="button" class="secondary" data-c="shift">${esc(j.shift_text)}</button>` : "");
+      err.after(choices);
+      choices.addEventListener("click", (e) => {
+        const c = e.target.closest("[data-c]");
+        if (!c) return;
+        choices.remove();
+        if (c.dataset.c === "skip") { el.assessment.checked = false; draft.assessment = false; }
+        submitBooking(k, f, c.dataset.c === "skip" ? { skipAssessment: true } : { shift: true });
+      });
+      return;
+    }
     if (!r.ok) { showErr(j.error || "Varaus epäonnistui."); return; }
     const msg = `<p class="flash ok" role="status">✓ ${esc(j.message)} <a href="${esc(j.url)}">Näytä varaus CRM:ssä →</a></p>`;
     FIELDS.forEach((n) => delete draft[n]);
     delete draft.subs;
+    delete draft.assessment;
     openFor = null;
     formCtx = null;
     await loadGrid({ highlight: true, keepDetail: true });

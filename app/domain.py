@@ -69,6 +69,8 @@ class Booking:
     windows: bool = False
     service: str = "kotisiivous"
     version: int = 0
+    # Ilmainen arviointikäynti ennen sarjaa: vakiotekijän kertakäynti (päivä, alku min, kesto min).
+    assessment: tuple[date, int, int] | None = None
 
     def occurs_on(self, d: date) -> bool:
         if d.weekday() != self.weekday or d < self.first_date:

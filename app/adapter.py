@@ -101,7 +101,9 @@ def to_booking(j: dict) -> Booking:
                    gap_dates=tuple(_d(x) for x in j.get("gap_dates", [])),
                    customer_area=j.get("customer_area", ""), pets=bool(j.get("customer_pets")),
                    windows=bool(j.get("customer_windows")), service=j.get("service", "kotisiivous"),
-                   version=j.get("version", 0))
+                   version=j.get("version", 0),
+                   assessment=((_d(j["assessment"]["date"]), j["assessment"]["start_min"],
+                                j["assessment"]["duration_min"]) if j.get("assessment") else None))
 
 
 class CrmClient:
@@ -188,20 +190,6 @@ class CrmClient:
                 if i == attempts - 1:
                     raise CrmUnavailable("CRM ei vastannut. Varaus voi olla kesken: yritä uudelleen samalla "
                                          "lomakkeella, niin tuplavarausta ei synny.")
-        raise CrmUnavailable()
-
-    async def record_gap(self, booking_id: int, payload: dict, retries: int = 1) -> dict:
-        """Tuuraus tai avoin tehtävä yhdelle käynnille. Sama uudelleenyritys kuin varauksessa."""
-        attempts = 1 + (retries if payload.get("idempotency_key") else 0)
-        for i in range(attempts):
-            try:
-                async with self._client() as c:
-                    r = await c.post(f"/crm/api/bookings/{booking_id}/substitutions", json=payload)
-                return self._check(r)
-            except httpx.HTTPError:
-                if i == attempts - 1:
-                    raise CrmUnavailable("CRM ei vastannut. Kirjaus voi olla kesken: yritä uudelleen, "
-                                         "niin tuurausta ei kirjata kahdesti.")
         raise CrmUnavailable()
 
     async def cancel_booking(self, booking_id: int, payload: dict, retries: int = 1) -> dict:

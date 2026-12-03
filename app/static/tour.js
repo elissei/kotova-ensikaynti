@@ -18,10 +18,10 @@
     { title: "Katso puutteet ja varaa",
       text: "Tähän tulevat sopivat tekijät, puuttuvat käynnit syineen ja tuuraajat. Varaus tallentuu CRM:ään.",
       targets: ["#detail"] },
-    { title: "Tehdyt varaukset ja tulevat aukot",
-      text: "Tehdyt varaukset -sivulla voit perua varauksen. Tulevat aukot näyttää nykyisten asiakkaiden käynnit, " +
-            "joilta vakiotekijä puuttuu. Opastuksen saat uudelleen ?-painikkeesta.",
-      targets: ["#nav-varaukset", "#nav-aukot"] },
+    { title: "Tehdyt varaukset",
+      text: "Tehdyt varaukset -sivulla näet varaukset CRM:stä ja voit perua varauksen. " +
+            "Opastuksen saat uudelleen ?-painikkeesta.",
+      targets: ["#nav-varaukset"] },
   ];
 
   let step = 0;

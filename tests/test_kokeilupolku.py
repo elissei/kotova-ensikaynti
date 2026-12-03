@@ -1,9 +1,8 @@
-"""Arvioijan kokeilupolku (SUUNNITELMA.md, kohta 9) päästä päähän: varaus, peruminen ja aukot.
+"""Arvioijan kokeilupolku (SUUNNITELMA.md, kohta 9) päästä päähän: varaus ja peruminen.
 
 Data luodaan suhteessa päivään, ja Render luo sen uudelleen joka käynnistyksellä.
 Siksi polku tarkistetaan usealla "tällä päivällä".
 """
-import re
 from datetime import date, timedelta
 
 import pytest
@@ -37,7 +36,7 @@ def test_trail(offset):
             tok = page_csrf(c)
             home = c.get("/").text                                   # nimi ja näkymien nimet yläpalkissa
             assert "<title>Uusi asiakkuus · Vuorovarmuus</title>" in home and "Vuorovarmuus" in home
-            assert "Uusi asiakkuus" in home and "Tehdyt varaukset" in home and "Tulevat aukot" in home
+            assert "Uusi asiakkuus" in home and "Tehdyt varaukset" in home and "Tulevat aukot" not in home
             g3 = cells(c, Q3)
             st3 = [x["status"] for x in g3.values()]
             assert st3.count("green") >= 8 and "red" in st3
@@ -83,17 +82,5 @@ def test_trail(offset):
                        json={"version": crm["version"], "idempotency_key": f"polku-peru-{offset}"})
             assert r.status_code == 200, r.text
             assert cells(c, Q12)[(2, 480)]["count"] == 3
-
-            # 7. aukot nykyisissä varauksissa: lähiviikkojen loma ja päättyvä sopimus, tuuraajan vahvistus
-            page = c.get("/aukot").text
-            assert "<h1>Tulevat aukot</h1>" in page and "<title>Tulevat aukot · Vuorovarmuus</title>" in page
-            assert "poissaolo: loma" in page and "määräaikainen sopimus päättyy" in page
-            m = re.search(r'data-booking="(\d+)" data-version="(\d+)"\s+data-date="([^"]+)" '
-                          r'data-cleaner="(\d+)" data-cleaner-version="(\d+)"', page)
-            b, v, day, sub, sv = m.groups()
-            r = c.post("/api/aukot/vahvista", headers={"X-CSRF-Token": tok}, json={
-                "booking_id": int(b), "booking_version": int(v), "date": day, "cleaner_id": int(sub),
-                "cleaner_version": int(sv), "idempotency_key": f"polku-aukko-{offset}"})
-            assert r.status_code == 200, r.text
     finally:
         clock.override = None

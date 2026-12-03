@@ -79,8 +79,11 @@ WEEKDAY_NAMES = ["maanantai", "tiistai", "keskiviikko", "torstai", "perjantai"]
 DAY_START_MIN = 8 * 60
 DAY_END_MIN = 17 * 60
 START_STEP_MIN = 60
-DURATIONS = [120, 150, 180]
+# Lyhyet käynnit yksiöihin ja studioihin, 4 h isompiin koteihin.
+DURATIONS = [60, 90, 120, 150, 180, 240]
 DEFAULT_DURATION = 180
+# Ilmainen arviointikäynti ennen toistuvaa sarjaa: 1 h, samana viikonpäivänä ja kellonaikana viikkoa ennen.
+ASSESSMENT_MIN = 60
 # tarkistusjakso kk → viikkoja (varaus jatkuu toistaiseksi; saatavuus tarkistetaan tälle jaksolle)
 HORIZONS = {1: 4, 3: 13, 6: 26, 12: 52}
 DEFAULT_HORIZON = 3
@@ -148,6 +151,11 @@ def fmt_time(minutes: int) -> str:
     """480 → "8", 630 → "10.30" (suomalainen kellonaika)."""
     h, m = divmod(minutes, 60)
     return f"{h}" if m == 0 else f"{h}.{m:02d}"
+
+
+def fmt_hours(minutes: int) -> str:
+    """90 → "1,5 h", 240 → "4 h"."""
+    return f"{minutes / 60:g}".replace(".", ",") + " h"
 
 
 def time_range(start_min: int, duration_min: int) -> str:

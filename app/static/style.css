@@ -208,20 +208,9 @@ dialog.confirm h2 { margin-top: 0; font-size: 18px; }
   .tour-card { left: 8px; right: 8px; bottom: 8px; width: auto; }
 }
 
-/* aukkojen ennakointi */
-.seglinks { display: flex; gap: 6px; margin: 6px 0 10px; }
-.seglinks a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid #c9cfc9;
-  border-radius: 8px; color: var(--ink); text-decoration: none; }
-.seglinks a.on { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 600; }
-.gapcard { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
-.gapcard h2 { font-size: 17px; margin: 0 0 2px; }
-.gaprows { list-style: none; margin: 6px 0 0; padding: 0; }
-.gaprows li { padding: 8px 0; border-top: 1px dashed var(--line); }
-.gr-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 4px; }
-.gr-act button { min-height: 44px; }
 @media (max-width: 480px) { .top .logout { gap: 2px; } .navlink { padding: 0 4px; } }
 .navlink, button.link { min-width: 44px; justify-content: center; }
 .login .lead { margin: -6px 0 10px; font-weight: 600; color: var(--brand); }
 .pagetitle { font-size: 19px; margin: 0 0 8px; }
-/* Kapealla näytöllä nimilogo vie Uusi asiakkuus -näkymään, joten erillinen linkki piilotetaan. */
-@media (max-width: 420px) { #nav-uusi { display: none; } }
+.assess-choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.assess-choices button { flex: 1 1 160px; }

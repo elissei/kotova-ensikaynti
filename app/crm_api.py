@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import config
-from .clock import now_iso
+from .clock import now_iso, today_local
 from .crm_db import get_conn
 from .crm_seed import ensure_fresh
 from .recurrence import Series, first_collision
@@ -99,18 +99,7 @@ class AbsenceIn(BaseModel):
     cleaner_id: int
     start: date
     end: date
-    kind: str = Field(pattern="^(vuosiloma|talviloma|loma|vapaa)$")
-
-
-@router.delete("/absences/{absence_id}")
-def delete_absence(absence_id: int, conn: sqlite3.Connection = Depends(get_conn)):
-    """Poissaolon poisto (esim. loma peruttiin). Kasvattaa tekijän versiota (trigger)."""
-    row = conn.execute("SELECT cleaner_id FROM absences WHERE id = ?", (absence_id,)).fetchone()
-    if row is None:
-        raise HTTPException(404, "Poissaoloa ei löydy")
-    conn.execute("DELETE FROM absences WHERE id = ?", (absence_id,))
-    version = conn.execute("SELECT version FROM cleaners WHERE id = ?", (row["cleaner_id"],)).fetchone()[0]
-    return {"absence_id": absence_id, "deleted": True, "version": version}
+    kind: str = Field(pattern="^(vuosiloma|talviloma|vapaa)$")
 
 
 @router.post("/absences", status_code=201)
@@ -141,6 +130,15 @@ def _gaps(conn, booking_id: int, cancelled: bool = False) -> list[dict]:
              "status": CANCELLED if cancelled else ("tuuraaja" if r["covered_by"] else "avoin")} for r in rows]
 
 
+def _assessment_json(r: sqlite3.Row) -> dict | None:
+    """Ilmainen arviointikäynti: vakiotekijän kertakäynti ennen toistuvaa sarjaa (hinta 0 €)."""
+    if not r["assessment_date"]:
+        return None
+    s, d = r["assessment_start_min"], r["assessment_duration_min"]
+    return {"date": r["assessment_date"], "start_min": s, "duration_min": d, "start": _hm(s), "end": _hm(s + d),
+            "price_eur": 0}
+
+
 def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
     out = {
         "id": r["id"],
@@ -167,6 +165,7 @@ def _booking_json(conn, r: sqlite3.Row, full: bool = False) -> dict:
         "cleaner_name": r["cleaner_name"],
         "created_at": r["created_at"],
         "substitutions": _subs(conn, r["id"]),
+        "assessment": _assessment_json(r),
         # Päivät, joina vakiotekijä ei tee käyntiä (tuurattu tai avoin tehtävä). Ei kuormita vakiotekijää.
         "gap_dates": [g["visit_date"] for g in conn.execute(
             "SELECT visit_date FROM booking_gaps WHERE booking_id = ? ORDER BY visit_date", (r["id"],))],
@@ -269,6 +268,12 @@ class GapIn(BaseModel):
     reason: str = Field("", max_length=200)
 
 
+class AssessmentIn(BaseModel):
+    date: date
+    start_min: int = Field(ge=0, le=24 * 60 - 30)
+    duration_min: int = Field(60, ge=30, le=120)
+
+
 class BookingIn(BaseModel):
     customer: CustomerIn
     service: str = config.DEFAULT_SERVICE
@@ -277,7 +282,7 @@ class BookingIn(BaseModel):
     weekday: int = Field(ge=0, le=4)
     # Aloitus minuutteina keskiyöstä. CRM hyväksyy minkä tahansa 15 minuutin aloituksen.
     start_min: int = Field(ge=0, le=24 * 60 - 60)
-    duration_min: int = Field(ge=60, le=180)
+    duration_min: int = Field(ge=60, le=240)
     step_weeks: int
     first_date: date
     substitutions: list[SubstitutionIn] = []
@@ -292,6 +297,8 @@ class BookingIn(BaseModel):
     # tiedetään. Päällekkäisyys tarkistetaan joka tapauksessa koko varauksen ajalta ilman ylärajaa.
     end_date: date | None = None
     idempotency_key: str | None = Field(None, min_length=8, max_length=64)
+    # Ilmainen arviointikäynti ennen sarjaa (valinnainen). Sama vakiotekijä.
+    assessment: AssessmentIn | None = None
 
 
 def _occurs(first: date, step: int, end: date | None, d: date) -> bool:
@@ -323,7 +330,37 @@ def overlaps(conn, weekday: int, start_min: int, duration_min: int, new: Series,
         d = first_collision(new, series_of(conn, r))
         if d is not None:
             out.append({"cleaner_id": new.worker(d), "date": d.isoformat(), "booking_id": r["id"]})
+    # Voimassa olevien varausten arviointikäynnit ovat kertakäyntejä, jotka varaavat vakiotekijän.
+    for r in conn.execute("SELECT id, cleaner_id, assessment_date, assessment_start_min, assessment_duration_min"
+                          " FROM bookings WHERE status = 'voimassa' AND assessment_date IS NOT NULL"):
+        ad = date.fromisoformat(r["assessment_date"])
+        if r["id"] == skip_booking or ad.weekday() != weekday or not config.overlaps(
+                start_min, start_min + duration_min, r["assessment_start_min"],
+                r["assessment_start_min"] + r["assessment_duration_min"]):
+            continue
+        d = first_collision(new, Series(ad, 1, ad, r["cleaner_id"]))
+        if d is not None:
+            out.append({"cleaner_id": new.worker(d), "date": d.isoformat(), "booking_id": r["id"]})
     return sorted(out, key=lambda o: o["date"])
+
+
+def _assessment_problem(main: sqlite3.Row, a: AssessmentIn, first_date: date, conn) -> str | None:
+    """Arviointikäynnin kovat ehdot vakiotekijälle CRM:ssä (ei luoteta kutsujaan)."""
+    if a.date >= first_date:
+        return "arviointikäynnin pitää olla ennen sarjan ensimmäistä käyntiä"
+    if a.date <= today_local():
+        return "arviointikäynti ei voi olla tänään tai menneisyydessä"
+    if a.date < date.fromisoformat(main["start_date"]) or (
+            main["end_date"] and a.date > date.fromisoformat(main["end_date"])):
+        return "vakiotekijän työsuhde ei ole voimassa"
+    if conn.execute("SELECT 1 FROM absences WHERE cleaner_id = ? AND start_date <= ? AND end_date >= ?",
+                    (main["id"], a.date.isoformat(), a.date.isoformat())).fetchone():
+        return "vakiotekijä on poissa"
+    if str(a.date.weekday()) not in main["workdays"].split(","):
+        return "ei vakiotekijän työpäivä"
+    if main["day_start"] > a.start_min or main["day_end"] < a.start_min + a.duration_min:
+        return "vakiotekijän työaika ei sovi"
+    return None
 
 
 def _validate_gaps(body: BookingIn) -> dict[date, int]:
@@ -386,8 +423,7 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
                 return JSONResponse(status_code=200, content={
                     "booking_id": prev["id"], "customer_id": prev["customer_id"], "replayed": True})
         marks = ",".join("?" * len(involved))
-        rows = conn.execute(f"SELECT id, name, version, start_date, end_date, work_env FROM cleaners"
-                            f" WHERE id IN ({marks})", list(involved)).fetchall()
+        rows = conn.execute(f"SELECT * FROM cleaners WHERE id IN ({marks})", list(involved)).fetchall()
         if len(rows) != len(involved):
             conn.execute("ROLLBACK")
             raise HTTPException(422, "Tuntematon tekijä")
@@ -425,6 +461,20 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
                 "kind": "overlap", "conflicts": found,
                 "detail": f"Tekijällä {first['name']} on jo käynti samaan aikaan {first['date']} alkaen "
                           f"(varaus jatkuu toistaiseksi, joten myöhemminkin alkava toinen asiakas estää)."})
+        if body.assessment is not None:
+            a = body.assessment
+            problem = _assessment_problem(next(r for r in rows if r["id"] == body.cleaner_id), a,
+                                          body.first_date, conn)
+            if problem:
+                conn.execute("ROLLBACK")
+                raise HTTPException(422, f"Arviointikäynti {a.date}: {problem}")
+            found = overlaps(conn, a.date.weekday(), a.start_min, a.duration_min,
+                             Series(a.date, 1, a.date, body.cleaner_id))
+            if found:
+                conn.execute("ROLLBACK")
+                return JSONResponse(status_code=409, content={
+                    "kind": "overlap", "conflicts": [{**o, "name": names[body.cleaner_id]} for o in found],
+                    "detail": f"Arviointikäynti {a.date}: vakiotekijällä on jo käynti samaan aikaan."})
 
         main = next(r for r in rows if r["id"] == body.cleaner_id)
         now = now_iso()
@@ -438,11 +488,15 @@ def create_booking(body: BookingIn, conn: sqlite3.Connection = Depends(get_conn)
         bid = conn.execute(
             "INSERT INTO bookings (customer_id, cleaner_id, weekday, start_min, duration_min, step_weeks, first_date,"
             " end_date, created_at, source, idempotency_key, main_start, main_contract_end, ack_start,"
-            " ack_contract, ack_uncovered, service) VALUES (?,?,?,?,?,?,?,?,?,'ensikaynti',?,?,?,?,?,?,?)",
+            " ack_contract, ack_uncovered, service, assessment_date, assessment_start_min, assessment_duration_min)"
+            " VALUES (?,?,?,?,?,?,?,?,?,'ensikaynti',?,?,?,?,?,?,?,?,?,?)",
             (cust, body.cleaner_id, body.weekday, body.start_min, body.duration_min, body.step_weeks,
              body.first_date.isoformat(), body.end_date.isoformat() if body.end_date else None, now, body.idempotency_key, main["start_date"], main["end_date"],
              int(body.acknowledge_start), int(body.acknowledge_contract),
-             int(body.acknowledge_uncovered), body.service)).lastrowid
+             int(body.acknowledge_uncovered), body.service,
+             body.assessment.date.isoformat() if body.assessment else None,
+             body.assessment.start_min if body.assessment else None,
+             body.assessment.duration_min if body.assessment else None)).lastrowid
         for d, cid in sub_by_date.items():
             conn.execute("INSERT INTO substitutions (booking_id, visit_date, cleaner_id) VALUES (?,?,?)",
                          (bid, d.isoformat(), cid))
@@ -525,153 +579,3 @@ def cancel_booking(booking_id: int, body: CancelIn, conn: sqlite3.Connection = D
         raise
     return {**info, "status": CANCELLED, "cancelled_at": now, "version": new_version, "versions": versions,
             "replayed": False, "already_cancelled": False}
-
-
-# ------------------------------------------------------------------ aukkojen ennakointi: tuuraus tai avoin tehtävä
-
-class GapActionIn(BaseModel):
-    date: date
-    cleaner_id: int | None = None          # tuuraaja; None = kirjataan avoimeksi tehtäväksi
-    reason_code: str
-    reason: str = Field("", max_length=200)
-    expected_version: int                  # varauksen versio, jonka kutsuja näki
-    expected_cleaner_version: int | None = None
-    idempotency_key: str | None = Field(None, min_length=8, max_length=64)
-
-
-def substitute_problem(conn, c: sqlite3.Row, r: sqlite3.Row, day: date) -> str | None:
-    """Tuuraajan kovat ehdot CRM:ssä: ei luoteta kutsujaan. Sama sisältö kuin hakulogiikan
-    static_check ja week_check (matkaa lukuun ottamatta, koska CRM ei tunne reititystä)."""
-    if day < date.fromisoformat(c["start_date"]) or (c["end_date"] and day > date.fromisoformat(c["end_date"])):
-        return "työsuhde ei ole voimassa"
-    if conn.execute("SELECT 1 FROM absences WHERE cleaner_id = ? AND start_date <= ? AND end_date >= ?",
-                    (c["id"], day.isoformat(), day.isoformat())).fetchone():
-        return "poissa"
-    if str(r["weekday"]) not in c["workdays"].split(","):
-        return "ei työpäivä"
-    if c["day_start"] > r["start_min"] or c["day_end"] < r["start_min"] + r["duration_min"]:
-        return "työaika ei sovi"
-    env = config.SERVICES.get(r["service"], {}).get("env", "koti")
-    if env not in c["work_env"].split(","):
-        return f"sopimukseen ei kuulu {config.ENVIRONMENTS[env]}"
-    if r["customer_windows"] and "ikkunat" not in c["skills"].split(","):
-        return "ei ikkunanpesua"
-    if r["customer_pets"] and c["pet_allergy"]:
-        return "eläinallergia"
-    return None
-
-
-def substitute_hours_problem(conn, c: sqlite3.Row, r: sqlite3.Row, day: date) -> str | None:
-    """Viikon tunnit: kaikki voimassa olevat käynnit, jotka tekijä tekee samalla viikolla, + tämä käynti."""
-    monday = day - timedelta(days=day.weekday())
-    hours = 0.0
-    for b in conn.execute("SELECT id, cleaner_id, first_date, step_weeks, end_date, weekday, duration_min"
-                          " FROM bookings WHERE status = 'voimassa'"):
-        d = monday + timedelta(days=b["weekday"])
-        ser = series_of(conn, b)
-        if ser.occurs(d) and ser.worker(d) == c["id"]:
-            hours += b["duration_min"] / 60
-    if hours + r["duration_min"] / 60 > c["weekly_hours"] + 1e-9:
-        return f"tuntitoive ylittyisi (viikolla jo {hours:g} h / {c['weekly_hours']:g} h)"
-    return None
-
-
-@router.post("/bookings/{booking_id}/substitutions")
-def record_gap(booking_id: int, body: GapActionIn, conn: sqlite3.Connection = Depends(get_conn)):
-    """Yhden käynnin aukko olemassa olevaan varaukseen: tuuraaja (kohdekortti jaetaan hänelle) tai avoin
-    tehtävä. Suojat kuten varauksessa: varauksen ja tuuraajan versio, päällekkäisyys ilman ylärajaa
-    ja idempotenssiavain."""
-    if body.reason_code not in REASON_CODES:
-        raise HTTPException(422, f"Tuntematon syykoodi {body.reason_code}")
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        if body.idempotency_key:
-            prev = conn.execute("SELECT * FROM gap_actions WHERE key = ?", (body.idempotency_key,)).fetchone()
-            if prev is not None:
-                conn.execute("ROLLBACK")
-                return {"booking_id": prev["booking_id"], "date": prev["visit_date"], "covered_by": prev["cleaner_id"],
-                        "replayed": True}
-        r = conn.execute(BOOKING_SQL + " WHERE b.id = ?", (booking_id,)).fetchone()
-        if r is None:
-            conn.execute("ROLLBACK")
-            raise HTTPException(404, "Varausta ei löydy")
-        if r["status"] != ACTIVE:
-            conn.execute("ROLLBACK")
-            raise HTTPException(422, "Varaus on peruttu")
-        series = series_of(conn, r)
-        if not series.occurs(body.date):
-            conn.execute("ROLLBACK")
-            raise HTTPException(422, f"{body.date} ei ole tämän varauksen käyntipäivä")
-        current_sub = next((cid for d, cid in series.subs if d == body.date), None)
-        if current_sub is not None and current_sub == body.cleaner_id:
-            conn.execute("ROLLBACK")
-            return JSONResponse(status_code=409, content={
-                "kind": "covered", "conflicts": [{"booking_id": booking_id, "date": body.date.isoformat()}],
-                "detail": "Käynnillä on jo tämä tuuraaja. Hae tilanne uudelleen."})
-        if r["version"] != body.expected_version:
-            conn.execute("ROLLBACK")
-            return JSONResponse(status_code=409, content={
-                "kind": "version",
-                "conflicts": [{"booking_id": booking_id, "name": r["cleaner_name"], "expected": body.expected_version,
-                               "current": r["version"]}],
-                "detail": "Varausta on muutettu sen jälkeen, kun se haettiin. Hae tilanne uudelleen."})
-        involved = [r["cleaner_id"]]
-        if body.cleaner_id is not None:
-            c = conn.execute("SELECT * FROM cleaners WHERE id = ?", (body.cleaner_id,)).fetchone()
-            if c is None or c["id"] == r["cleaner_id"]:
-                conn.execute("ROLLBACK")
-                raise HTTPException(422, "Tuntematon tuuraaja tai sama kuin vakiotekijä")
-            problem = substitute_problem(conn, c, r, body.date)
-            if problem:
-                conn.execute("ROLLBACK")
-                raise HTTPException(422, f"{c['name']} ei voi tuurata {body.date}: {problem}")
-            if body.expected_cleaner_version != c["version"]:
-                conn.execute("ROLLBACK")
-                return JSONResponse(status_code=409, content={
-                    "kind": "version", "conflicts": [{"cleaner_id": c["id"], "name": c["name"],
-                                                      "expected": body.expected_cleaner_version,
-                                                      "current": c["version"]}],
-                    "detail": "Tuuraajan kalenteri on muuttunut. Hae tilanne uudelleen."})
-            single = Series(body.date, 1, body.date, c["id"])
-            found = overlaps(conn, r["weekday"], r["start_min"], r["duration_min"], single, skip_booking=booking_id)
-            if found:
-                conn.execute("ROLLBACK")
-                return JSONResponse(status_code=409, content={
-                    "kind": "overlap", "conflicts": [{**o, "name": c["name"]} for o in found],
-                    "detail": f"{c['name']}: on jo käynti samaan aikaan {body.date}."})
-            problem = substitute_hours_problem(conn, c, r, body.date)
-            if problem:
-                conn.execute("ROLLBACK")
-                raise HTTPException(422, f"{c['name']} ei voi tuurata {body.date}: {problem}")
-            involved.append(c["id"])
-        d = body.date.isoformat()
-        gap = conn.execute("SELECT id FROM booking_gaps WHERE booking_id = ? AND visit_date = ?",
-                           (booking_id, d)).fetchone()
-        if gap is None:
-            conn.execute("INSERT INTO booking_gaps (booking_id, visit_date, reason_code, reason, covered_by)"
-                         " VALUES (?,?,?,?,?)", (booking_id, d, body.reason_code, body.reason, body.cleaner_id))
-        else:   # jo kirjattu aukko: säilytetään alkuperäinen syy, merkitään tuuraaja (tai avoin)
-            conn.execute("UPDATE booking_gaps SET covered_by = ? WHERE id = ?", (body.cleaner_id, gap["id"]))
-        if current_sub is not None:
-            # Aiempi tuuraaja ei pääse (esim. uusi poissaolo): hänet vapautetaan tältä käynniltä.
-            conn.execute("DELETE FROM substitutions WHERE booking_id = ? AND visit_date = ?", (booking_id, d))
-            involved.append(current_sub)
-        if body.cleaner_id is not None:
-            conn.execute("INSERT INTO substitutions (booking_id, visit_date, cleaner_id) VALUES (?,?,?)",
-                         (booking_id, d, body.cleaner_id))
-        # Aukon kirjaus muuttaa varausta ja kummankin tekijän kalenteria.
-        conn.execute("UPDATE bookings SET version = version + 1 WHERE id = ?", (booking_id,))
-        marks = ",".join("?" * len(involved))
-        conn.execute(f"UPDATE cleaners SET version = version + 1 WHERE id IN ({marks})", involved)
-        if body.idempotency_key:
-            conn.execute("INSERT INTO gap_actions (key, booking_id, visit_date, cleaner_id, created_at)"
-                         " VALUES (?,?,?,?,?)", (body.idempotency_key, booking_id, d, body.cleaner_id, now_iso()))
-        version = conn.execute("SELECT version FROM bookings WHERE id = ?", (booking_id,)).fetchone()[0]
-        conn.execute("COMMIT")
-    except HTTPException:
-        raise
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    return {"booking_id": booking_id, "date": d, "covered_by": body.cleaner_id, "version": version,
-            "replayed": False}

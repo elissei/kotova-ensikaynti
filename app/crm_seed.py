@@ -46,7 +46,7 @@ PEOPLE = [
     ("Outi Räsänen", "lansi-helsinki", "julkinen", "", True, "toistaiseksi", FULL, WEEK, (8, 17), .80, (6, 28, 4), False, "K"),
     ("Anu Hakala", "leppavaara", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .90, None, False, "KL"),
     ("Janne Ojala", "tapiola", "julkinen", "", False, "toistaiseksi", 20.0, [1, 2, 3, 4], (8, 17), .70, (7, 19, 3), 8, "L"),
-    ("Heidi Karjalainen", "matinkyla", "auto", "ikkunat", False, "6vk", FULL, WEEK, (8, 17), .65, None, False, "K"),
+    ("Heidi Karjalainen", "matinkyla", "auto", "ikkunat", False, "3kk", FULL, WEEK, (8, 17), .65, None, False, "K"),
     ("Satu Väisänen", "espoon-keskus", "julkinen", "", False, "toistaiseksi", 15.0, WEEK, (8, 12), .80, (6, 14, 4), False, "K"),
     ("Elina Lehtonen", "myyrmaki", "julkinen", "", True, "toistaiseksi", 25.0, [1, 2, 3, 4], (8, 17), .75, (7, 12, 3), False, "K"),
     ("Hanna Toivonen", "tikkurila", "auto", "ikkunat", False, "toistaiseksi", FULL, WEEK, (8, 17), .95, (6, 21, 4), 9, "KL"),
@@ -57,9 +57,7 @@ DEMO_SLOT = (2, 8 * 60, 180)                 # ke 8–11
 DEMO_FREE = {"Sari Laaksonen", "Laura Salminen", "Aleksi Mattila"}
 BUSY_SLOTS = [DEMO_SLOT, (4, 14 * 60, 180)]  # muut ovat näissä varattuja A-viikoilla (vaiheet 0 ja 2)
 SEED_DURATIONS = [120, 150, 180, 180]
-# Aukkojen ennakoinnin esimerkit lähiviikoille: lomaviikko (viikkoa kalenterin alusta). Heidi Karjalaisen
-# määräaikainen sopimus ("6vk") päättyy kuudennen viikon perjantaina.
-NEAR_LEAVE = {"Outi Räsänen": 2}
+
 
 ENV_CODES = {"K": "koti", "L": "liike", "KL": "koti,liike"}
 COMPANIES = ["Mallitoimisto Oy", "Esimerkki Rakennus Oy", "Kuvitelma Konsultit Oy", "Testilä Tilitoimisto Oy",
@@ -91,7 +89,7 @@ def next_monday_on_or_after(d: date) -> date:
 
 
 def wipe(conn: sqlite3.Connection) -> None:
-    for t in ("gap_actions", "substitutions", "booking_gaps", "bookings", "customers", "absences", "cleaners", "meta"):
+    for t in ("substitutions", "booking_gaps", "bookings", "customers", "absences", "cleaners", "meta"):
         conn.execute(f"DELETE FROM {t}")
 
 
@@ -118,8 +116,6 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> dict:
                 employment, end = "maaraaikainen", add_months_end(today, 3)
             elif contract == "6kk":
                 employment, end = "maaraaikainen", add_months_end(today, 6)
-            elif contract == "6vk":   # määräaikainen päättyy lähiviikoilla (aukkojen ennakointi)
-                employment, end = "maaraaikainen", F + timedelta(weeks=5, days=4)
             elif contract == "alkaa":
                 start = first_of_month(today, 2)
             work_time = "kokoaikainen" if hours >= FULL else "osa-aikainen"
@@ -141,9 +137,6 @@ def seed(conn: sqlite3.Connection, today: date | None = None) -> dict:
             if winter:   # hiihtolomaviikolla tai sitä seuraavalla
                 wm = date.fromisocalendar(winter_year, winter, 1)
                 absences.append((wm, wm + timedelta(days=4), "talviloma"))
-            if name in NEAR_LEAVE:   # lomaviikko lähiviikoilla (aukkojen ennakointi), ei satunnainen
-                lm = F + timedelta(weeks=NEAR_LEAVE[name])
-                absences.append((lm, lm + timedelta(days=4), "loma"))
             for _ in range(rng.randint(0, 2)):   # yksittäiset vapaat: pitkä viikonloppu ma tai pe
                 wk = F + timedelta(weeks=rng.randint(1, 48))
                 day = wk + timedelta(days=rng.choice([0, 4]))
