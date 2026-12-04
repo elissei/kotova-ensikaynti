@@ -1,0 +1,30 @@
+name: Testit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: pytest (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Render ajaa demoa Python 3.13:lla, paikallinen kehitys tapahtuu Windowsissa.
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Asenna riippuvuudet
+        run: pip install -r requirements.txt
+      - name: Aja testit
+        run: python -m pytest -q

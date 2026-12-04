@@ -1,5 +1,7 @@
 # Vuorovarmuus – Toistuvien siivouskäyntien suunnittelu (Kotova-demo)
 
+[![Testit](https://github.com/elissei/kotova-ensikaynti/actions/workflows/testit.yml/badge.svg)](https://github.com/elissei/kotova-ensikaynti/actions/workflows/testit.yml)
+
 > **Lähtökohta:** Kotovan tilaussovellus näyttää jo ensimmäisen vapaan ajan ja siivoojan.
 > **Täydennys:** tämä demo näyttää, mitä samalle toistuvalle ajalle tapahtuu seuraavan 1–12 kk aikana: kattaako sama tekijä käynnit, missä kohdissa hän puuttuu ja miksi, ja kuka tuuraa.
 > **Poikkeus, esittelyn keskiö:** aika löytyy, mutta sama tekijä ei kata kaikkia tulevia käyntejä. Näkymä näyttää puuttuvat käynnit syineen ja ehdottaa tuuraajaa ennen kuin asiakkaalle luvataan jatkuva palvelu.
@@ -238,7 +240,7 @@ curl.exe -H "Authorization: Bearer $env:CRM_API_TOKEN" http://localhost:8766/crm
 .venv\Scripts\python -m pytest
 ```
 
-Kaikki testit menevät läpi. Testitiedostot:
+Kaikki testit menevät läpi. GitHub Actions ajaa ne jokaisessa pushissa Ubuntulla ja Windowsilla (`.github/workflows/testit.yml`). Testitiedostot:
 
 - `test_search.py` (punaisen ruudun syykombinaatiot mukaan lukien): hakulogiikka käsin rakennetulla datalla. Mukana ovat rytmi ja pariteetti (A/B, kerran kuussa), kovat ehdot (matka, taito, allergia, työpäivä, aamut, työsuhteen alku ja loppu, poissaolo, tuntitoive), aloitusrivit keston mukaan ja aikavälien päällekkäisyys, tuuraajan vaikutus varattuihin aikoihin, värit ja kattavuus, punaisen syyt, lähin vihreä, pisteytys, ajallinen painotus (aukot alussa vs. lopussa, puuttuva ensikäynti) sekä tuuraajan valinta (yksi henkilö, ei sopimuksen jälkeisiä viikkoja).
 - `test_crm_api.py`: token, datan rakenne, versiotarkistus (201 → 409 eikä mitään tallenneta), kohdekortin jakaminen tuuraajalle ja syötteen validointi.
